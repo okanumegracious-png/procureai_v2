@@ -4,6 +4,8 @@
 
 ProcureAI manages procurement from project intake and purchase requests through supplier sourcing, quotation capture, bid evaluation, purchase-order approval, invoicing, delivery tracking and job completion reporting.
 
+Demo Login - user: admin / pass: gracious 
+
 ## Operating principles
 
 **AI assists. Calculations are traceable. People approve.**
