@@ -15,11 +15,11 @@ _DATABASE_PATH: ContextVar[Path | None] = ContextVar("procureai_database_path", 
 
 
 def get_default_database_path() -> Path:
-    return DB_PATH
+    return Path(os.getenv("PROCUREAI_DB_PATH", str(DB_PATH))).expanduser().resolve()
 
 
 def get_database_path() -> Path:
-    return _DATABASE_PATH.get() or DB_PATH
+    return _DATABASE_PATH.get() or get_default_database_path()
 
 
 def set_database_path(path: str | Path) -> Token:
@@ -31,8 +31,9 @@ def reset_database_path(token: Token) -> None:
 
 
 def connect_master() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=30)
+    master_path = get_default_database_path()
+    master_path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(master_path, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("PRAGMA journal_mode=WAL")
