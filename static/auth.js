@@ -17,6 +17,19 @@
     if (loginScreen) loginScreen.hidden = true;
     if (onboardingScreen) onboardingScreen.hidden = false;
     if (appShell) appShell.hidden = true;
+    const companyName = String(session?.company_name || "").trim();
+    const registrationNumber = String(session?.registration_number || "").trim();
+    const nameNode = document.getElementById("workspaceCompanyName");
+    const registrationNode = document.getElementById("workspaceRegistrationNumber");
+    const adminCreateSection = document.getElementById("adminCreateWorkspaceSection");
+    if (nameNode) nameNode.textContent = companyName || "Your company workspace";
+    if (registrationNode) {
+      registrationNode.textContent = registrationNumber ? `RC / Registration No.: ${registrationNumber}` : "";
+      registrationNode.hidden = !registrationNumber;
+    }
+    // Only the authenticated platform administrator (the default tenant login)
+    // can see the control for creating another company workspace.
+    if (adminCreateSection) adminCreateSection.hidden = session?.tenant_id !== "default";
   };
   const showWorkspace = () => {
     if (loginScreen) loginScreen.hidden = true;

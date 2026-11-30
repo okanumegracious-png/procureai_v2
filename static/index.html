@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ProcureAI — Industrial operations workspace</title>
   <link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261130-email-fix">
+  <link rel="stylesheet" href="/static/styles.css?v=20261130-workspace-identity">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
@@ -79,15 +79,16 @@
     </section>
 
     <section class="onboarding-workspace-area">
-      <div class="onboarding-workspace-intro"><span class="onboarding-section-index">04 / YOUR WORKSPACE</span><h2>Where would you like to work?</h2><p>Open your existing company workspace or create a separate workspace for another procurement organisation.</p></div>
+      <div class="onboarding-workspace-intro"><span class="onboarding-section-index">04 / YOUR WORKSPACE</span><h2>Your company workspace.</h2><p>This is the dedicated ProcureAI workspace for your organisation.</p></div>
       <div class="onboarding-workspace-grid">
         <article class="workspace-choice workspace-choice-existing">
-          <span class="workspace-choice-label">EXISTING WORKSPACE</span>
-          <h3>Continue where your team works.</h3>
-          <p>Open the company workspace connected to your current sign-in. Its projects, requests, suppliers and quotations remain in their own records.</p>
-          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter workspace <span aria-hidden="true">→</span></button>
+          <span class="workspace-choice-label">YOUR ORGANISATION</span>
+          <h3 id="workspaceCompanyName">Your company</h3>
+          <p id="workspaceRegistrationNumber" class="workspace-registration-number" hidden></p>
+          <p>Your projects, purchase requests, suppliers and quotations are kept in this company workspace.</p>
+          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter My Workspace <span aria-hidden="true">→</span></button>
         </article>
-        <article class="workspace-choice workspace-choice-new">
+        <article class="workspace-choice workspace-choice-new" id="adminCreateWorkspaceSection" hidden>
           <span class="workspace-choice-label">NEW COMPANY WORKSPACE</span>
           <h3>Set up another organisation.</h3>
           <p>Create a separate company workspace. We’ll verify the administrator’s email before creating access.</p>
@@ -343,6 +344,6 @@
 <footer class="app-creator-footer">Created by Gracious - +2348036421877</footer>
 <div class="toast" id="toast"></div>
 <script src="/static/app.js?v=20261130-email-fix"></script>
-<script src="/static/auth.js?v=20261130-email-fix"></script>
+<script src="/static/auth.js?v=20261130-workspace-identity"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>

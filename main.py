@@ -1422,11 +1422,21 @@ async def login(request: Request, response: Response):
 
 @app.get("/api/auth/me")
 def auth_me(request: Request):
+    registration_number = ""
+    try:
+        with connect() as db:
+            profile = db.execute("SELECT registration_number FROM company_profile WHERE id=1").fetchone()
+            if profile:
+                registration_number = profile["registration_number"] or ""
+    except Exception:
+        # Workspace identity must not prevent an otherwise valid sign-in.
+        registration_number = ""
     return {
         "authenticated": True,
         "username": getattr(request.state, "auth_user", ""),
         "tenant_id": getattr(request.state, "auth_tenant_id", "default"),
         "company_name": getattr(request.state, "auth_company_name", ""),
+        "registration_number": registration_number,
     }
 
 @app.post("/api/auth/logout")
