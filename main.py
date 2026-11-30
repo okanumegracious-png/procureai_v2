@@ -1225,9 +1225,9 @@ def _send_workspace_magic_link(email: str, raw_token: str | None, request: Reque
         intro = "Choose the company workspace you want to open. Each link verifies your email and signs you into that workspace."
     else:
         intro = "Use the secure link below to sign in to your ProcureAI workspace."
-    text_body = "Hello,\\n\\n" + intro + "\\n\\n" + "\\n".join(
+    text_body = "Hello,\n\n" + intro + "\n\n" + "\n".join(
         company + ": " + link for company, link in links
-    ) + "\\n\\nEach link expires in 15 minutes and can be used only once. If you did not request it, ignore this email.\\n\\nProcureAI"
+    ) + "\n\nEach link expires in 15 minutes and can be used only once. If you did not request it, ignore this email.\n\nProcureAI"
     html_links = "".join(
         '<p style="margin:14px 0"><a href="' + html.escape(link, quote=True) +
         '" style="display:inline-block;background:#173f35;color:#fff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold">' +
