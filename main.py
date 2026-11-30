@@ -161,9 +161,10 @@ def _init_auth_store():
         )""")
         db.execute("""CREATE TABLE IF NOT EXISTS procureai_workspace_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL, full_name TEXT NOT NULL DEFAULT '',
             role TEXT NOT NULL DEFAULT 'admin', created_at TEXT NOT NULL,
-            FOREIGN KEY(tenant_id) REFERENCES procureai_tenants(tenant_id)
+            FOREIGN KEY(tenant_id) REFERENCES procureai_tenants(tenant_id),
+            UNIQUE(tenant_id,email)
         )""")
         db.execute("""CREATE TABLE IF NOT EXISTS procureai_magic_links (
             token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, purpose TEXT NOT NULL,
@@ -1212,40 +1213,52 @@ class MagicLinkVerifyPayload(BaseModel):
     token: str = Field(min_length=20, max_length=200)
 
 
-def _send_workspace_magic_link(email: str, raw_token: str, request: Request, purpose: str) -> None:
+def _send_workspace_magic_link(email: str, raw_token: str | None, request: Request, purpose: str, workspace_options: list[dict] | None = None) -> None:
     base = (os.getenv("PROCUREAI_PUBLIC_URL") or os.getenv("APP_BASE_URL") or str(request.base_url)).split(",")[0].strip().rstrip("/")
-    link = base + "/?magic_token=" + urllib.parse.quote(raw_token, safe="")
-    subject = "Your ProcureAI secure sign-in link"
-    action = "verify your email and create your company workspace" if purpose == "register" else "sign in to your ProcureAI workspace"
-    text_body = (
-        "Hello,\n\nUse the secure link below to " + action + ".\n\n" + link +
-        "\n\nThis link expires in 15 minutes and can be used only once. If you did not request it, you can ignore this email.\n\nProcureAI"
+    options = workspace_options or [{"company_name":"your ProcureAI workspace","token":raw_token or ""}]
+    links = [(str(item.get("company_name") or "ProcureAI workspace"),
+              base + "/?magic_token=" + urllib.parse.quote(str(item.get("token") or ""), safe=""))
+             for item in options]
+    if purpose == "register":
+        intro = "Use the secure link below to verify your email and create your company workspace."
+    elif len(links) > 1:
+        intro = "Choose the company workspace you want to open. Each link verifies your email and signs you into that workspace."
+    else:
+        intro = "Use the secure link below to sign in to your ProcureAI workspace."
+    text_body = "Hello,\\n\\n" + intro + "\\n\\n" + "\\n".join(
+        company + ": " + link for company, link in links
+    ) + "\\n\\nEach link expires in 15 minutes and can be used only once. If you did not request it, ignore this email.\\n\\nProcureAI"
+    html_links = "".join(
+        '<p style="margin:14px 0"><a href="' + html.escape(link, quote=True) +
+        '" style="display:inline-block;background:#173f35;color:#fff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold">' +
+        html.escape(company) + '</a></p>' for company, link in links
     )
-    safe_link = html.escape(link, quote=True)
     html_body = f"""<!doctype html><html lang="en"><body style="margin:0;padding:28px 14px;background:#f3f5f7;font-family:Arial,sans-serif;color:#253247">
       <main style="max-width:560px;margin:auto;background:#fff;border:1px solid #e4e8ed;border-radius:12px;padding:30px">
       <div style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#1b7558">PROCUREAI</div>
       <h2 style="margin:16px 0 8px;color:#1b2d43">Your secure sign-in link</h2>
-      <p style="line-height:1.7;color:#5e6b7a">Use the button below to {html.escape(action)}.</p>
-      <p style="margin:26px 0"><a href="{safe_link}" style="display:inline-block;background:#173f35;color:#fff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold">Continue to ProcureAI</a></p>
-      <p style="font-size:12px;line-height:1.6;color:#7c8794">This link expires in 15 minutes and works once. If you did not request it, ignore this message.</p>
+      <p style="line-height:1.7;color:#5e6b7a">{html.escape(intro)}</p>
+      {html_links}
+      <p style="font-size:12px;line-height:1.6;color:#7c8794">Each link expires in 15 minutes and works once. If you did not request it, ignore this message.</p>
       </main></body></html>"""
     message = EmailMessage()
-    message["Subject"] = subject
+    message["Subject"] = "Your ProcureAI secure sign-in link"
     message["To"] = email
     message.set_content(text_body)
     message.add_alternative(html_body, subtype="html")
     _deliver_supplier_email(message, email, text_body, html_body)
 
-
 @app.post("/api/auth/magic/request")
 def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Request):
     email = payload.email.strip().lower()
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
     client_ip = request.client.host if request.client else "unknown"
     ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
     now_epoch = int(time.time())
+    token_digests = []
+    workspace_options = []
+    raw_token = None
     with connect_master() as db:
         attempt = db.execute("SELECT attempts,window_started FROM procureai_magic_attempts WHERE ip_hash=?", (ip_hash,)).fetchone()
         if attempt and now_epoch - attempt["window_started"] < 900 and attempt["attempts"] >= 5:
@@ -1253,35 +1266,44 @@ def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Requ
         if not attempt or now_epoch - attempt["window_started"] >= 900:
             db.execute("INSERT INTO procureai_magic_attempts(ip_hash,attempts,window_started) VALUES(?,0,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,window_started=excluded.window_started", (ip_hash, now_epoch))
         db.execute("UPDATE procureai_magic_attempts SET attempts=attempts+1 WHERE ip_hash=?", (ip_hash,))
-        existing = db.execute("SELECT tenant_id FROM procureai_workspace_users WHERE email=?", (email,)).fetchone()
         if payload.action == "register":
             if len(payload.company_name.strip()) < 2:
                 raise HTTPException(status_code=422, detail="Enter your company or organisation name.")
-            if existing:
-                raise HTTPException(status_code=409, detail="This email already has a ProcureAI workspace. Use the existing-workspace sign-in option.")
             pending = {
                 "full_name": payload.full_name.strip(), "company_name": payload.company_name.strip(),
                 "registration_number": payload.registration_number.strip(),
                 "industry": payload.industry.strip(), "currency": payload.currency,
             }
+            raw_token = secrets.token_urlsafe(40)
+            digest = _token_hash(raw_token)
+            token_digests.append(digest)
+            db.execute("""INSERT INTO procureai_magic_links(token_hash,email,purpose,payload_json,expires_at,created_at)
+                VALUES(?,?,?,?,?,?)""",
+                (digest,email,"register",json.dumps(pending),now_epoch+900,_now()))
+            workspace_options = [{"company_name":pending["company_name"],"token":raw_token}]
         else:
-            if not existing:
+            memberships = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
+                JOIN procureai_tenants t ON t.tenant_id=u.tenant_id
+                WHERE u.email=? AND t.status='active' ORDER BY t.created_at DESC""", (email,)).fetchall()
+            if not memberships:
                 # Do not reveal whether an email address has a ProcureAI account.
                 return {"success": True, "message": "If this email has a ProcureAI workspace, a secure sign-in link will arrive shortly."}
-            pending = {"tenant_id": existing["tenant_id"]}
-        raw_token = secrets.token_urlsafe(40)
-        token_digest = _token_hash(raw_token)
-        db.execute("""INSERT INTO procureai_magic_links(token_hash,email,purpose,payload_json,expires_at,created_at)
-            VALUES(?,?,?,?,?,?)""",
-            (token_digest,email,payload.action,json.dumps(pending),now_epoch+900,_now()))
+            for membership in memberships:
+                token = secrets.token_urlsafe(40)
+                digest = _token_hash(token)
+                token_digests.append(digest)
+                db.execute("""INSERT INTO procureai_magic_links(token_hash,email,purpose,payload_json,expires_at,created_at)
+                    VALUES(?,?,?,?,?,?)""",
+                    (digest,email,"signin",json.dumps({"tenant_id":membership["tenant_id"]}),now_epoch+900,_now()))
+                workspace_options.append({"company_name":membership["company_name"],"token":token})
     try:
-        _send_workspace_magic_link(email, raw_token, request, payload.action)
+        _send_workspace_magic_link(email, raw_token, request, payload.action, workspace_options)
     except HTTPException:
         with connect_master() as db:
-            db.execute("DELETE FROM procureai_magic_links WHERE token_hash=? AND consumed_at IS NULL", (token_digest,))
+            db.executemany("DELETE FROM procureai_magic_links WHERE token_hash=? AND consumed_at IS NULL",
+                [(digest,) for digest in token_digests])
         raise
     return {"success": True, "message": "A one-time sign-in link has been sent. Check your inbox."}
-
 
 @app.post("/api/auth/magic/verify")
 def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Response):
