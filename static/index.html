@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ProcureAI — Industrial operations workspace</title>
   <link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261127-clickable-quotation-rows">
+  <link rel="stylesheet" href="/static/styles.css?v=20261130-onboarding-workspaces">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
@@ -23,7 +23,90 @@
     <p class="login-error" id="loginError" role="alert"></p>
     <button class="btn btn-primary login-submit" type="submit">Sign in securely</button>
   </form>
+  <form class="login-card login-magic-card" id="magicLoginForm">
+    <span class="eyebrow">PASSWORDLESS ACCESS</span><h2>Sign in with your email</h2>
+    <p>For company workspaces, we’ll send a one-time link. No password to remember.</p>
+    <label>Work email<input type="email" name="email" autocomplete="email" placeholder="you@company.com" required></label>
+    <p class="auth-form-status" id="magicLoginStatus" role="status" aria-live="polite"></p>
+    <button class="btn btn-ghost login-submit" type="submit">Email me a sign-in link</button>
+  </form>
 </section>
+
+<section class="onboarding-screen" id="onboardingScreen" hidden>
+  <div class="onboarding-shell">
+    <header class="onboarding-topbar">
+      <a class="onboarding-brand" href="#" aria-label="ProcureAI home"><span class="brand-mark">P</span><span>procure<span class="brand-ai">ai</span><small>INDUSTRIAL OPERATIONS</small></span></a>
+      <div class="onboarding-session"><span class="onboarding-live-dot"></span><span id="onboardingWorkspaceName">Your procurement workspace</span><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
+    </header>
+
+    <section class="onboarding-hero">
+      <div class="onboarding-hero-copy">
+        <span class="onboarding-kicker">A BETTER WAY TO RUN PROCUREMENT</span>
+        <h1>Good procurement is more than buying.</h1>
+        <p>It is the work of understanding a need, finding the right source, testing the offer and making a decision you can stand behind.</p>
+        <div class="onboarding-hero-rule"><span></span><small>From requirement to accountable decision</small></div>
+      </div>
+      <div class="onboarding-hero-note">
+        <span class="onboarding-note-index">THE PROCUREAI PRINCIPLE</span>
+        <p>AI helps organise the work. Evidence supports the recommendation. People remain responsible for approval.</p>
+      </div>
+    </section>
+
+    <section class="onboarding-learning">
+      <article class="onboarding-editorial-card">
+        <span class="onboarding-section-index">01 / THE DISCIPLINE</span>
+        <h2>What is procurement?</h2>
+        <p>Procurement is the structured process an organisation uses to obtain the goods, services and works it needs. It starts before a supplier is contacted and continues through evaluation, approval, ordering and delivery.</p>
+        <p>Good procurement balances specification, quality, price, timing, risk and value—not simply the lowest quotation.</p>
+      </article>
+      <article class="onboarding-editorial-card">
+        <span class="onboarding-section-index">02 / THE REASON</span>
+        <h2>Why ProcureAI was created</h2>
+        <p>Procurement information often lives in disconnected spreadsheets, email threads, WhatsApp messages and paper records. Requirements get repeated, quotations are difficult to compare, and decisions become harder to trace.</p>
+        <p>ProcureAI brings those steps into one working record, so teams can see what was requested, who quoted, how offers compare and who approved the next action.</p>
+      </article>
+    </section>
+
+    <section class="onboarding-process">
+      <div class="onboarding-process-heading"><span class="onboarding-section-index">03 / THE WORKFLOW</span><h2>One connected procurement process.</h2><p>Each stage builds on the information captured before it.</p></div>
+      <div class="onboarding-steps">
+        <div><b>01</b><strong>Define the need</strong><span>Purchase requests, BOQs and technical requirements.</span></div>
+        <div><b>02</b><strong>Source suppliers</strong><span>Identify, review and invite suitable suppliers.</span></div>
+        <div><b>03</b><strong>Receive quotations</strong><span>Collect offers and structure supplier responses.</span></div>
+        <div><b>04</b><strong>Evaluate offers</strong><span>Compare technical fit, landed cost and delivery.</span></div>
+        <div><b>05</b><strong>Approve and order</strong><span>Keep human approval and purchase records clear.</span></div>
+      </div>
+    </section>
+
+    <section class="onboarding-workspace-area">
+      <div class="onboarding-workspace-intro"><span class="onboarding-section-index">04 / YOUR WORKSPACE</span><h2>Where would you like to work?</h2><p>Open your existing company workspace or create a separate workspace for another procurement organisation.</p></div>
+      <div class="onboarding-workspace-grid">
+        <article class="workspace-choice workspace-choice-existing">
+          <span class="workspace-choice-label">EXISTING WORKSPACE</span>
+          <h3>Continue where your team works.</h3>
+          <p>Open the company workspace connected to your current sign-in. Its projects, requests, suppliers and quotations remain in their own records.</p>
+          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter workspace <span aria-hidden="true">→</span></button>
+        </article>
+        <article class="workspace-choice workspace-choice-new">
+          <span class="workspace-choice-label">NEW COMPANY WORKSPACE</span>
+          <h3>Set up another organisation.</h3>
+          <p>Create a separate company workspace. We’ll verify the administrator’s email before creating access.</p>
+          <form id="registerCompanyForm" class="onboarding-company-form">
+            <label>Company / organisation name<input name="company_name" required minlength="2" maxlength="200" placeholder="e.g. Acme Industrial Services Ltd"></label>
+            <div class="onboarding-form-row"><label>Registration number <span>Optional</span><input name="registration_number" maxlength="80" placeholder="RC / BN number"></label><label>Industry<input name="industry" maxlength="160" placeholder="e.g. Engineering"></label></div>
+            <div class="onboarding-form-row"><label>Administrator name<input name="full_name" maxlength="160" placeholder="Your full name"></label><label>Currency<select name="currency"><option value="NGN">NGN — Naira</option><option value="USD">USD — US Dollar</option><option value="GBP">GBP — Pound</option><option value="EUR">EUR — Euro</option></select></label></div>
+            <label>Administrator email<input type="email" name="email" required autocomplete="email" placeholder="name@company.com"></label>
+            <p class="auth-form-status" id="registerCompanyStatus" role="status" aria-live="polite"></p>
+            <button type="submit" class="btn btn-primary">Send verification link</button>
+          </form>
+        </article>
+      </div>
+      <p class="onboarding-security-note"><span aria-hidden="true">↳</span> Each company receives its own data store. A user can only open a workspace after verifying an email address that has access to it.</p>
+    </section>
+    <footer class="onboarding-footer"><span>PROCUREAI · INDUSTRIAL PROCUREMENT OPERATIONS</span><span>AI reads. The math calculates. People approve.</span></footer>
+  </div>
+</section>
+
 <div class="app-shell" id="appShell" hidden>
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="#"><span class="brand-mark">P</span><span>procure<span class="brand-ai">ai</span><small>INDUSTRIAL OPERATIONS</small></span></a>
