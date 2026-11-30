@@ -23,6 +23,7 @@ def test_dashboard_and_intake_use_the_active_company_database(tmp_path):
 
     second_context = set_database_path(second_path)
     try:
+        SQLiteRequestStore()
         with connect() as db:
             db.execute("CREATE TABLE tenant_probe (value TEXT NOT NULL)")
             db.execute("INSERT INTO tenant_probe(value) VALUES('company two')")
