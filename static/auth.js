@@ -17,9 +17,6 @@
     if (loginScreen) loginScreen.hidden = true;
     if (onboardingScreen) onboardingScreen.hidden = false;
     if (appShell) appShell.hidden = true;
-    const name = session?.company_name || "Your procurement workspace";
-    const label = document.getElementById("onboardingWorkspaceName");
-    if (label) label.textContent = name;
   };
   const showWorkspace = () => {
     if (loginScreen) loginScreen.hidden = true;
