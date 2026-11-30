@@ -163,6 +163,9 @@ def _init_auth_store():
         db.execute("""CREATE TABLE IF NOT EXISTS procureai_magic_attempts (
             ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started INTEGER NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_supplier_portal_tenants (
+            token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, expires_at TEXT NOT NULL
+        )""")
         default_path = str(get_default_database_path().resolve())
         profile = db.execute("SELECT company_name FROM company_profile WHERE id=1").fetchone()
         default_name = (profile["company_name"] if profile else "") or "Existing ProcureAI workspace"
@@ -698,7 +701,23 @@ async def require_browser_session(request: Request, call_next):
         "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify"
     }
     tenant_context = None
-    if path.startswith("/api/") and not path.startswith("/api/v1/") and path not in public_auth and not path.startswith("/api/supplier-portal/") and request.method != "OPTIONS":
+    public_supplier_portal = path.startswith("/supplier-portal/") or path.startswith("/api/supplier-portal/")
+    if public_supplier_portal:
+        supplier_token = path.rsplit("/", 1)[-1]
+        with connect_master() as master:
+            mapped = master.execute("SELECT tenant_id,expires_at FROM procureai_supplier_portal_tenants WHERE token_hash=?", (_token_hash(supplier_token),)).fetchone()
+        tenant_id = "default"
+        if mapped:
+            try:
+                if datetime.fromisoformat(mapped["expires_at"].replace("Z","+00:00")).timestamp() > time.time():
+                    tenant_id = mapped["tenant_id"]
+            except (TypeError,ValueError):
+                tenant_id = "default"
+        try:
+            tenant_context = set_database_path(_tenant_database_path(tenant_id))
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control":"no-store"})
+    elif path.startswith("/api/") and not path.startswith("/api/v1/") and path not in public_auth and not path.startswith("/api/supplier-portal/") and request.method != "OPTIONS":
         session = _session_record(request.cookies.get(SESSION_COOKIE, ""))
         if not session:
             return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"Cache-Control": "no-store"})
