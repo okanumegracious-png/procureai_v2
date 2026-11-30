@@ -72,7 +72,17 @@ app.add_middleware(
 )
 
 def _database_file() -> Path:
-    return Path(os.getenv("PROCUREAI_DB_PATH", str(BASE_DIR / "procureai.db")))
+    return get_database_path()
+
+
+def _backup_directory(source_path: Path) -> Path:
+    default_path = get_default_database_path().resolve()
+    if source_path.resolve() == default_path:
+        configured = os.getenv("PROCUREAI_BACKUP_DIR", "").strip()
+        return Path(configured).expanduser().resolve() if configured else source_path.parent / "backups"
+    # Each tenant gets a private backup directory; never list or restore another
+    # company's snapshots through the shared workspaces directory.
+    return source_path.parent / "backups" / source_path.stem
 
 
 def _create_database_backup() -> dict:
@@ -80,7 +90,7 @@ def _create_database_backup() -> dict:
     source_path = _database_file()
     if not source_path.is_file():
         raise RuntimeError("ProcureAI database file is not available for backup")
-    backup_dir = Path(os.getenv("PROCUREAI_BACKUP_DIR", str(source_path.parent / "backups")))
+    backup_dir = _backup_directory(source_path)
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%S%fZ")
     final_path = backup_dir / f"procureai-{stamp}.sqlite3"
@@ -106,7 +116,7 @@ def _create_database_backup() -> dict:
 
 def _list_database_backups() -> list[dict]:
     source_path = _database_file()
-    backup_dir = Path(os.getenv("PROCUREAI_BACKUP_DIR", str(source_path.parent / "backups")))
+    backup_dir = _backup_directory(source_path)
     if not backup_dir.is_dir():
         return []
     files = sorted(backup_dir.glob("procureai-*.sqlite3"), key=lambda path: path.stat().st_mtime, reverse=True)
@@ -2699,7 +2709,7 @@ def _resolve_database_backup(filename: str) -> Path:
     if (Path(filename).name != filename or not filename.startswith("procureai-")
             or not filename.endswith(".sqlite3")):
         raise HTTPException(status_code=404, detail="Database backup not found")
-    backup_dir = Path(os.getenv("PROCUREAI_BACKUP_DIR", str(_database_file().parent / "backups"))).resolve()
+    backup_dir = _backup_directory(_database_file()).resolve()
     candidate = (backup_dir / filename).resolve()
     if candidate.parent != backup_dir or not candidate.is_file():
         raise HTTPException(status_code=404, detail="Database backup not found")
