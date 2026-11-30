@@ -114,7 +114,7 @@
   });
 
   document.getElementById("onboardingLogoutBtn")?.addEventListener("click", async () => {
-    try { await fetch("/api/auth/logout", {method:"POST",credentials:"same-origin"}); }
+    try { await apiFetch("/api/auth/logout", {method:"POST"}); }
     finally { showLogin("You have signed out."); }
   });
 
