@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import app as dashboard_module
-from agentic.intake import SQLiteRequestStore
+from agentic.intake import ProcurementRequest, SQLiteRequestStore
 from procureai_store import connect, reset_database_path, set_database_path
 
 
@@ -15,7 +15,7 @@ def test_dashboard_and_intake_use_the_active_company_database(tmp_path):
             db.execute("CREATE TABLE tenant_probe (value TEXT NOT NULL)")
             db.execute("INSERT INTO tenant_probe(value) VALUES('company one')")
         intake = SQLiteRequestStore()
-        intake.save("PR-ONE", "draft", __import__("agentic.intake", fromlist=["ProcurementRequest"]).ProcurementRequest(
+        intake.save("PR-ONE", "draft", ProcurementRequest(
             description="Company one request", item="Cable", quantity=None
         ))
     finally:
