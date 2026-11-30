@@ -213,7 +213,12 @@ def _deliver_supplier_email(message: EmailMessage, recipient, body_text: str, ht
     recipients = [str(address).strip() for address in recipients if str(address).strip()]
     if not recipients:
         raise HTTPException(status_code=400, detail="At least one valid supplier email address is required.")
-    message["To"] = ", ".join(recipients)
+    # EmailMessage permits only one To header. RFQ and magic-link builders may
+    # already set it, so replace the existing header instead of appending a duplicate.
+    if "To" in message:
+        message.replace_header("To", ", ".join(recipients))
+    else:
+        message["To"] = ", ".join(recipients)
     host = os.getenv("SMTP_HOST", "").strip()
     username = os.getenv("SMTP_USERNAME", "").strip()
     password = os.getenv("SMTP_PASSWORD", "")

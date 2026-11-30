@@ -1,10 +1,10 @@
-const CACHE_NAME = "procureai-shell-v11";
+const CACHE_NAME = "procureai-shell-v12";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/styles.css?v=20261130-onboarding-workspaces",
-  "/static/app.js?v=20261130-onboarding-workspaces",
-  "/static/auth.js",
+  "/static/styles.css?v=20261130-email-fix",
+  "/static/app.js?v=20261130-email-fix",
+  "/static/auth.js?v=20261130-email-fix",
   "/static/job-completion.js",
   "/static/procureai-icon.svg"
 ];
