@@ -43,3 +43,48 @@ def test_shared_delivery_rejects_empty_recipient_list():
     message["Subject"] = "RFQ test"
     with pytest.raises(Exception, match="At least one valid supplier email"):
         procureai_main._deliver_supplier_email(message, [], "Body", "<p>Body</p>")
+
+
+def test_shared_delivery_replaces_existing_to_header_without_duplicating_it(monkeypatch):
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ehlo(self):
+            pass
+
+        def starttls(self, **kwargs):
+            pass
+
+        def login(self, username, password):
+            pass
+
+        def send_message(self, message, *args, **kwargs):
+            sent["message"] = message
+
+    monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_USERNAME", "sender@example.test")
+    monkeypatch.setenv("SMTP_PASSWORD", "test-password")
+    monkeypatch.setenv("SMTP_FROM_EMAIL", "sender@example.test")
+    monkeypatch.setenv("SMTP_USE_TLS", "false")
+    monkeypatch.setattr(procureai_main.smtplib, "SMTP", FakeSMTP)
+
+    message = EmailMessage()
+    message["To"] = "old@example.test"
+    message["Subject"] = "RFQ test"
+    message.set_content("Body")
+
+    procureai_main._deliver_supplier_email(
+        message, ["one@supplier.test", "two@supplier.test"], "Body", "<p>Body</p>"
+    )
+
+    assert sent["message"].get_all("To") == ["one@supplier.test, two@supplier.test"]
