@@ -7,14 +7,43 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextvars import ContextVar, Token
 from pathlib import Path
 
 DB_PATH = Path(os.getenv("PROCUREAI_DB_PATH", str(Path(__file__).resolve().parent / "procureai.db")))
+_DATABASE_PATH: ContextVar[Path | None] = ContextVar("procureai_database_path", default=None)
+
+
+def get_default_database_path() -> Path:
+    return DB_PATH
+
+
+def get_database_path() -> Path:
+    return _DATABASE_PATH.get() or DB_PATH
+
+
+def set_database_path(path: str | Path) -> Token:
+    return _DATABASE_PATH.set(Path(path).expanduser().resolve())
+
+
+def reset_database_path(token: Token) -> None:
+    _DATABASE_PATH.reset(token)
+
+
+def connect_master() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DB_PATH, timeout=30)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA busy_timeout=30000")
+    return db
 
 
 def connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=30)
+    path = get_database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("PRAGMA journal_mode=WAL")
