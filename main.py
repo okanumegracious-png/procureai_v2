@@ -42,7 +42,10 @@ from pydantic import BaseModel, Field
 
 import app as dashboard_module
 from supplier_portal import router as supplier_portal_router, dispatch_request_rfq
-from procureai_store import connect, init_store
+from procureai_store import (
+    connect, connect_master, get_default_database_path, get_database_path,
+    init_store, reset_database_path, set_database_path,
+)
 from agentic.intake import IntakeAgent, SQLiteRequestStore
 
 API_KEY_NAME = "X-API-Key"
@@ -128,15 +131,47 @@ async def _scheduled_database_backups():
 
 
 def _init_auth_store():
-    with connect() as db:
+    with connect_master() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
             token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, csrf_hash TEXT NOT NULL,
-            expires_at INTEGER NOT NULL, created_at TEXT NOT NULL
+            expires_at INTEGER NOT NULL, created_at TEXT NOT NULL,
+            tenant_id TEXT NOT NULL DEFAULT 'default'
         )""")
+        session_columns = {row["name"] for row in db.execute("PRAGMA table_info(auth_sessions)").fetchall()}
+        if "tenant_id" not in session_columns:
+            db.execute("ALTER TABLE auth_sessions ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
         db.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(time.time()),))
         db.execute("""CREATE TABLE IF NOT EXISTS auth_login_attempts (
             ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started INTEGER NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_tenants (
+            tenant_id TEXT PRIMARY KEY, company_name TEXT NOT NULL,
+            database_path TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_workspace_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'admin', created_at TEXT NOT NULL,
+            FOREIGN KEY(tenant_id) REFERENCES procureai_tenants(tenant_id)
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_magic_links (
+            token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, purpose TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}', expires_at INTEGER NOT NULL,
+            consumed_at INTEGER, created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_magic_attempts (
+            ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started INTEGER NOT NULL
+        )""")
+        default_path = str(get_default_database_path().resolve())
+        profile = db.execute("SELECT company_name FROM company_profile WHERE id=1").fetchone()
+        default_name = (profile["company_name"] if profile else "") or "Existing ProcureAI workspace"
+        db.execute("""INSERT OR IGNORE INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at)
+            VALUES('default',?,?, 'active', ?)""", (default_name, default_path, _now()))
+        admin_email = os.getenv("PROCUREAI_ADMIN_EMAIL", "").strip().lower()
+        if admin_email and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", admin_email):
+            db.execute("""INSERT OR IGNORE INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at)
+                VALUES('default',?,'Workspace administrator','admin',?)""", (admin_email, _now()))
 
 def _password_matches(password: str) -> bool:
     encoded = os.getenv("PROCUREAI_ADMIN_PASSWORD_HASH", "")
@@ -580,11 +615,75 @@ def _token_hash(token: str) -> str:
 def _session_record(token: str):
     if not token:
         return None
-    with connect() as db:
+    with connect_master() as db:
         return db.execute(
-            "SELECT username,csrf_hash,expires_at FROM auth_sessions WHERE token_hash=? AND expires_at>?",
+            "SELECT username,csrf_hash,expires_at,tenant_id FROM auth_sessions WHERE token_hash=? AND expires_at>?",
             (_token_hash(token), int(time.time())),
         ).fetchone()
+
+
+def _workspace_directory() -> Path:
+    configured = os.getenv("PROCUREAI_WORKSPACES_DIR", "").strip()
+    return Path(configured).expanduser().resolve() if configured else (get_default_database_path().parent / "workspaces").resolve()
+
+
+def _tenant_database_path(tenant_id: str) -> Path:
+    if tenant_id == "default":
+        return get_default_database_path().resolve()
+    with connect_master() as db:
+        tenant = db.execute("SELECT database_path,status FROM procureai_tenants WHERE tenant_id=?", (tenant_id,)).fetchone()
+    if not tenant or tenant["status"] != "active":
+        raise HTTPException(status_code=401, detail="Workspace is unavailable. Request a new sign-in link.")
+    path = Path(tenant["database_path"]).expanduser().resolve()
+    root = _workspace_directory()
+    if root not in path.parents or path.suffix not in (".db", ".sqlite3"):
+        raise HTTPException(status_code=500, detail="Workspace storage configuration is invalid.")
+    return path
+
+
+def _initialize_workspace_database(path: Path, profile: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    context_token = set_database_path(path)
+    try:
+        dashboard_module.init_db()
+        init_store()
+        # These are the application-level relationship and audit tables normally
+        # created during startup, now initialized inside the new company's database.
+        with connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS project_quotations (
+                project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+                quote_id INTEGER NOT NULL, linked_by TEXT NOT NULL DEFAULT '',
+                linked_at TEXT NOT NULL, PRIMARY KEY(project_id,quote_id))""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_project_quotations_quote ON project_quotations(quote_id)")
+            db.execute("""CREATE TABLE IF NOT EXISTS project_purchase_requests (
+                project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+                request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+                linked_by TEXT NOT NULL DEFAULT '', linked_at TEXT NOT NULL,
+                PRIMARY KEY(project_id,request_id), UNIQUE(request_id))""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_project_purchase_requests_project ON project_purchase_requests(project_id)")
+            db.execute("""CREATE TABLE IF NOT EXISTS project_closures (
+                project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
+                completed_at TEXT NOT NULL, closed_by TEXT NOT NULL DEFAULT '',
+                completion_note TEXT NOT NULL DEFAULT '', progress_at_close REAL NOT NULL DEFAULT 0)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
+                entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
+            # New workspaces start clean: do not copy seeded sample suppliers or demo records.
+            db.execute("DELETE FROM suppliers")
+            db.execute("""INSERT INTO company_profile
+                (id,company_name,registration_number,industry,services_json,service_modes_json,
+                 client_segments_json,currency,updated_at)
+                VALUES(1,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET company_name=excluded.company_name,
+                registration_number=excluded.registration_number,industry=excluded.industry,
+                services_json=excluded.services_json,service_modes_json=excluded.service_modes_json,
+                client_segments_json=excluded.client_segments_json,currency=excluded.currency,
+                updated_at=excluded.updated_at""",
+                (profile["company_name"], profile.get("registration_number",""), profile.get("industry",""),
+                 "[]","[]","[]",profile.get("currency","NGN"),_now()))
+    finally:
+        reset_database_path(context_token)
 
 def _origin_allowed(origin: str | None) -> bool:
     if not origin:
