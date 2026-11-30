@@ -694,27 +694,48 @@ def _origin_allowed(origin: str | None) -> bool:
 @app.middleware("http")
 async def require_browser_session(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/api/") and not path.startswith("/api/v1/") and path != "/api/auth/login" and not path.startswith("/api/supplier-portal/") and request.method != "OPTIONS":
-        token = request.cookies.get(SESSION_COOKIE, "")
-        session = _session_record(token)
+    public_auth = {
+        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify"
+    }
+    tenant_context = None
+    if path.startswith("/api/") and not path.startswith("/api/v1/") and path not in public_auth and not path.startswith("/api/supplier-portal/") and request.method != "OPTIONS":
+        session = _session_record(request.cookies.get(SESSION_COOKIE, ""))
         if not session:
             return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"Cache-Control": "no-store"})
+        tenant_id = session["tenant_id"] or "default"
+        try:
+            tenant_context = set_database_path(_tenant_database_path(tenant_id))
+            with connect_master() as master:
+                tenant = master.execute("SELECT company_name FROM procureai_tenants WHERE tenant_id=? AND status='active'", (tenant_id,)).fetchone()
+            if not tenant:
+                reset_database_path(tenant_context)
+                return JSONResponse({"detail": "Workspace is unavailable"}, status_code=401, headers={"Cache-Control": "no-store"})
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control": "no-store"})
         request.state.auth_user = session["username"]
+        request.state.auth_tenant_id = tenant_id
+        request.state.auth_company_name = tenant["company_name"]
         if request.method not in ("GET", "HEAD"):
             csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
             csrf_header = request.headers.get("X-CSRF-Token", "")
             if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+                reset_database_path(tenant_context)
                 return JSONResponse({"detail": "CSRF validation failed"}, status_code=403, headers={"Cache-Control": "no-store"})
             supplied_hash = hashlib.sha256(csrf_header.encode("utf-8")).hexdigest()
             if not hmac.compare_digest(supplied_hash, session["csrf_hash"]):
+                reset_database_path(tenant_context)
                 return JSONResponse({"detail": "CSRF validation failed"}, status_code=403, headers={"Cache-Control": "no-store"})
-    elif path == "/api/auth/login" and request.method == "POST":
+    elif path in ("/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify") and request.method == "POST":
         if not _origin_allowed(request.headers.get("origin")):
             return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
-    response = await call_next(request)
-    if path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
-    return response
+    try:
+        response = await call_next(request)
+        if path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        if tenant_context is not None:
+            reset_database_path(tenant_context)
 
 
 async def verify_api_key(api_key: Optional[str] = Security(api_key_header)):
@@ -1147,6 +1168,151 @@ class LoginPayload(BaseModel):
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=256)
 
+
+class MagicLinkRequestPayload(BaseModel):
+    action: str = Field(pattern="^(register|signin)$")
+    email: str = Field(min_length=5, max_length=254)
+    full_name: str = Field(default="", max_length=160)
+    company_name: str = Field(default="", max_length=200)
+    registration_number: str = Field(default="", max_length=80)
+    industry: str = Field(default="", max_length=160)
+    currency: str = Field(default="NGN", pattern="^(NGN|USD|GBP|EUR)$")
+
+
+class MagicLinkVerifyPayload(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+def _send_workspace_magic_link(email: str, raw_token: str, request: Request, purpose: str) -> None:
+    base = (os.getenv("PROCUREAI_PUBLIC_URL") or os.getenv("APP_BASE_URL") or str(request.base_url)).split(",")[0].strip().rstrip("/")
+    link = base + "/?magic_token=" + urllib.parse.quote(raw_token, safe="")
+    subject = "Your ProcureAI secure sign-in link"
+    action = "verify your email and create your company workspace" if purpose == "register" else "sign in to your ProcureAI workspace"
+    text_body = (
+        "Hello,\n\nUse the secure link below to " + action + ".\n\n" + link +
+        "\n\nThis link expires in 15 minutes and can be used only once. If you did not request it, you can ignore this email.\n\nProcureAI"
+    )
+    safe_link = html.escape(link, quote=True)
+    html_body = f"""<!doctype html><html lang="en"><body style="margin:0;padding:28px 14px;background:#f3f5f7;font-family:Arial,sans-serif;color:#253247">
+      <main style="max-width:560px;margin:auto;background:#fff;border:1px solid #e4e8ed;border-radius:12px;padding:30px">
+      <div style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#1b7558">PROCUREAI</div>
+      <h2 style="margin:16px 0 8px;color:#1b2d43">Your secure sign-in link</h2>
+      <p style="line-height:1.7;color:#5e6b7a">Use the button below to {html.escape(action)}.</p>
+      <p style="margin:26px 0"><a href="{safe_link}" style="display:inline-block;background:#173f35;color:#fff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold">Continue to ProcureAI</a></p>
+      <p style="font-size:12px;line-height:1.6;color:#7c8794">This link expires in 15 minutes and works once. If you did not request it, ignore this message.</p>
+      </main></body></html>"""
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["To"] = email
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    _deliver_supplier_email(message, email, text_body, html_body)
+
+
+@app.post("/api/auth/magic/request")
+def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Request):
+    email = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    client_ip = request.client.host if request.client else "unknown"
+    ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
+    now_epoch = int(time.time())
+    with connect_master() as db:
+        attempt = db.execute("SELECT attempts,window_started FROM procureai_magic_attempts WHERE ip_hash=?", (ip_hash,)).fetchone()
+        if attempt and now_epoch - attempt["window_started"] < 900 and attempt["attempts"] >= 5:
+            raise HTTPException(status_code=429, detail="Too many email-link requests. Wait 15 minutes and try again.")
+        if not attempt or now_epoch - attempt["window_started"] >= 900:
+            db.execute("INSERT INTO procureai_magic_attempts(ip_hash,attempts,window_started) VALUES(?,0,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,window_started=excluded.window_started", (ip_hash, now_epoch))
+        db.execute("UPDATE procureai_magic_attempts SET attempts=attempts+1 WHERE ip_hash=?", (ip_hash,))
+        existing = db.execute("SELECT tenant_id FROM procureai_workspace_users WHERE email=?", (email,)).fetchone()
+        if payload.action == "register":
+            if len(payload.company_name.strip()) < 2:
+                raise HTTPException(status_code=422, detail="Enter your company or organisation name.")
+            if existing:
+                raise HTTPException(status_code=409, detail="This email already has a ProcureAI workspace. Use the existing-workspace sign-in option.")
+            pending = {
+                "full_name": payload.full_name.strip(), "company_name": payload.company_name.strip(),
+                "registration_number": payload.registration_number.strip(),
+                "industry": payload.industry.strip(), "currency": payload.currency,
+            }
+        else:
+            if not existing:
+                # Do not reveal whether an email address has a ProcureAI account.
+                return {"success": True, "message": "If this email has a ProcureAI workspace, a secure sign-in link will arrive shortly."}
+            pending = {"tenant_id": existing["tenant_id"]}
+        raw_token = secrets.token_urlsafe(40)
+        token_digest = _token_hash(raw_token)
+        db.execute("""INSERT INTO procureai_magic_links(token_hash,email,purpose,payload_json,expires_at,created_at)
+            VALUES(?,?,?,?,?,?)""",
+            (token_digest,email,payload.action,json.dumps(pending),now_epoch+900,_now()))
+    try:
+        _send_workspace_magic_link(email, raw_token, request, payload.action)
+    except HTTPException:
+        with connect_master() as db:
+            db.execute("DELETE FROM procureai_magic_links WHERE token_hash=? AND consumed_at IS NULL", (token_digest,))
+        raise
+    return {"success": True, "message": "A one-time sign-in link has been sent. Check your inbox."}
+
+
+@app.post("/api/auth/magic/verify")
+def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Response):
+    digest = _token_hash(payload.token)
+    now_epoch = int(time.time())
+    with connect_master() as db:
+        magic = db.execute("SELECT * FROM procureai_magic_links WHERE token_hash=?", (digest,)).fetchone()
+    if not magic or magic["consumed_at"] is not None or int(magic["expires_at"]) <= now_epoch:
+        raise HTTPException(status_code=410, detail="This sign-in link is invalid, expired or already used. Request a new link.")
+    email = magic["email"]
+    purpose = magic["purpose"]
+    pending = json.loads(magic["payload_json"] or "{}")
+    if purpose == "register":
+        tenant_id = "org_" + uuid.uuid4().hex
+        database_path = (_workspace_directory() / (tenant_id + ".sqlite3")).resolve()
+        profile = {
+            "company_name": pending["company_name"],
+            "registration_number": pending.get("registration_number", ""),
+            "industry": pending.get("industry", ""),
+            "currency": pending.get("currency", "NGN"),
+        }
+        _initialize_workspace_database(database_path, profile)
+    else:
+        tenant_id = pending.get("tenant_id", "")
+        profile = None
+    session_token = secrets.token_urlsafe(48)
+    csrf = secrets.token_urlsafe(32)
+    expires = now_epoch + SESSION_TTL_SECONDS
+    try:
+        with connect_master() as db:
+            current = db.execute("SELECT consumed_at,expires_at FROM procureai_magic_links WHERE token_hash=?", (digest,)).fetchone()
+            if not current or current["consumed_at"] is not None or int(current["expires_at"]) <= now_epoch:
+                raise HTTPException(status_code=410, detail="This sign-in link has already been used or expired.")
+            if purpose == "register":
+                db.execute("INSERT INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at) VALUES(?,?,?,'active',?)",
+                    (tenant_id,profile["company_name"],str(database_path),_now()))
+                db.execute("INSERT INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at) VALUES(?,?,?,'admin',?)",
+                    (tenant_id,email,pending.get("full_name",""),_now()))
+            user = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
+                JOIN procureai_tenants t ON t.tenant_id=u.tenant_id
+                WHERE u.email=? AND u.tenant_id=? AND t.status='active'""", (email,tenant_id)).fetchone()
+            if not user:
+                raise HTTPException(status_code=401, detail="Workspace access could not be verified. Request a new sign-in link.")
+            consumed = db.execute("UPDATE procureai_magic_links SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL",
+                (_now(),digest))
+            if consumed.rowcount != 1:
+                raise HTTPException(status_code=410, detail="This sign-in link has already been used.")
+            db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at,tenant_id) VALUES(?,?,?,?,?,?)",
+                (_token_hash(session_token),email,hashlib.sha256(csrf.encode()).hexdigest(),expires,_now(),tenant_id))
+    except Exception:
+        if purpose == "register" and database_path.exists():
+            database_path.unlink(missing_ok=True)
+        raise
+    response.set_cookie(SESSION_COOKIE,session_token,max_age=SESSION_TTL_SECONDS,httponly=True,
+        secure=COOKIE_SECURE,samesite="lax",path="/")
+    response.set_cookie(CSRF_COOKIE,csrf,max_age=SESSION_TTL_SECONDS,httponly=False,
+        secure=COOKIE_SECURE,samesite="lax",path="/")
+    return {"success":True,"username":email,"tenant_id":tenant_id,"company_name":user["company_name"],"expires_in":SESSION_TTL_SECONDS}
+
+
 @app.post("/api/auth/login")
 async def login(request: Request, response: Response):
     # Accept both the normal JSON/AJAX request and a safe POST form fallback.
@@ -1168,23 +1334,23 @@ async def login(request: Request, response: Response):
     client_ip = request.client.host if request.client else "unknown"
     ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
     now_epoch = int(time.time())
-    with connect() as db:
+    with connect_master() as db:
         attempt = db.execute("SELECT attempts,window_started FROM auth_login_attempts WHERE ip_hash=?", (ip_hash,)).fetchone()
         if attempt and now_epoch - attempt["window_started"] < 900 and attempt["attempts"] >= 5:
             raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait 15 minutes and try again.")
         if not attempt or now_epoch - attempt["window_started"] >= 900:
             db.execute("INSERT INTO auth_login_attempts(ip_hash,attempts,window_started) VALUES(?,0,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,window_started=excluded.window_started", (ip_hash, now_epoch))
     if not hmac.compare_digest(payload.username, configured_username) or not _password_matches(payload.password):
-        with connect() as db:
+        with connect_master() as db:
             db.execute("INSERT INTO auth_login_attempts(ip_hash,attempts,window_started) VALUES(?,1,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1", (ip_hash, now_epoch))
         raise HTTPException(status_code=401, detail="Incorrect username or password")
-    with connect() as db:
+    with connect_master() as db:
         db.execute("DELETE FROM auth_login_attempts WHERE ip_hash=?", (ip_hash,))
     token = secrets.token_urlsafe(48)
     csrf = secrets.token_urlsafe(32)
     expires = int(time.time()) + SESSION_TTL_SECONDS
-    with connect() as db:
-        db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at) VALUES(?,?,?,?,?)",
+    with connect_master() as db:
+        db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at,tenant_id) VALUES(?,?,?,?,?,'default')",
                    (_token_hash(token), configured_username, hashlib.sha256(csrf.encode()).hexdigest(), expires, _now()))
     response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SECONDS, httponly=True,
                         secure=COOKIE_SECURE, samesite="lax", path="/")
@@ -1198,13 +1364,18 @@ async def login(request: Request, response: Response):
 
 @app.get("/api/auth/me")
 def auth_me(request: Request):
-    return {"authenticated": True, "username": getattr(request.state, "auth_user", "")}
+    return {
+        "authenticated": True,
+        "username": getattr(request.state, "auth_user", ""),
+        "tenant_id": getattr(request.state, "auth_tenant_id", "default"),
+        "company_name": getattr(request.state, "auth_company_name", ""),
+    }
 
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response):
     token = request.cookies.get(SESSION_COOKIE, "")
     if token:
-        with connect() as db:
+        with connect_master() as db:
             db.execute("DELETE FROM auth_sessions WHERE token_hash=?", (_token_hash(token),))
     response.delete_cookie(SESSION_COOKIE, path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
     response.delete_cookie(CSRF_COOKIE, path="/", secure=COOKIE_SECURE, httponly=False, samesite="lax")
@@ -1449,7 +1620,7 @@ def decide_award(po_number: str, payload: AwardApprovalRequest):
 
 
 # Agentic intake is mounted on the same database path as the dashboard and BOQ workflow.
-intake_store = SQLiteRequestStore(os.getenv("PROCUREAI_DB_PATH", str(BASE_DIR / "procureai.db")))
+intake_store = SQLiteRequestStore()
 intake_agent = IntakeAgent(intake_store)
 
 
