@@ -661,6 +661,8 @@ def _initialize_workspace_database(path: Path, profile: dict) -> None:
     try:
         dashboard_module.init_db()
         init_store()
+        # Ensure the agentic intake table exists in this company's own database.
+        SQLiteRequestStore()
         # These are the application-level relationship and audit tables normally
         # created during startup, now initialized inside the new company's database.
         with connect() as db:
