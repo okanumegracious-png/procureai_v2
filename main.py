@@ -1251,7 +1251,7 @@ def _send_workspace_magic_link(email: str, raw_token: str | None, request: Reque
 @app.post("/api/auth/magic/request")
 def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Request):
     email = payload.email.strip().lower()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
     client_ip = request.client.host if request.client else "unknown"
     ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
