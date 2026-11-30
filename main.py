@@ -1424,7 +1424,7 @@ async def login(request: Request, response: Response):
 def auth_me(request: Request):
     registration_number = ""
     try:
-        with connect_db() as db:
+        with connect() as db:
             profile = db.execute("SELECT registration_number FROM company_profile WHERE id=1").fetchone()
             if profile:
                 registration_number = profile["registration_number"] or ""
