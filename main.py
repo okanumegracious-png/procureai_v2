@@ -42,7 +42,10 @@ from pydantic import BaseModel, Field
 
 import app as dashboard_module
 from supplier_portal import router as supplier_portal_router, dispatch_request_rfq
-from procureai_store import connect, init_store
+from procureai_store import (
+    connect, connect_master, get_default_database_path, get_database_path,
+    init_store, reset_database_path, set_database_path,
+)
 from agentic.intake import IntakeAgent, SQLiteRequestStore
 
 API_KEY_NAME = "X-API-Key"
@@ -69,7 +72,17 @@ app.add_middleware(
 )
 
 def _database_file() -> Path:
-    return Path(os.getenv("PROCUREAI_DB_PATH", str(BASE_DIR / "procureai.db")))
+    return get_database_path()
+
+
+def _backup_directory(source_path: Path) -> Path:
+    default_path = get_default_database_path().resolve()
+    if source_path.resolve() == default_path:
+        configured = os.getenv("PROCUREAI_BACKUP_DIR", "").strip()
+        return Path(configured).expanduser().resolve() if configured else source_path.parent / "backups"
+    # Each tenant gets a private backup directory; never list or restore another
+    # company's snapshots through the shared workspaces directory.
+    return source_path.parent / "backups" / source_path.stem
 
 
 def _create_database_backup() -> dict:
@@ -77,7 +90,7 @@ def _create_database_backup() -> dict:
     source_path = _database_file()
     if not source_path.is_file():
         raise RuntimeError("ProcureAI database file is not available for backup")
-    backup_dir = Path(os.getenv("PROCUREAI_BACKUP_DIR", str(source_path.parent / "backups")))
+    backup_dir = _backup_directory(source_path)
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%S%fZ")
     final_path = backup_dir / f"procureai-{stamp}.sqlite3"
@@ -103,7 +116,7 @@ def _create_database_backup() -> dict:
 
 def _list_database_backups() -> list[dict]:
     source_path = _database_file()
-    backup_dir = Path(os.getenv("PROCUREAI_BACKUP_DIR", str(source_path.parent / "backups")))
+    backup_dir = _backup_directory(source_path)
     if not backup_dir.is_dir():
         return []
     files = sorted(backup_dir.glob("procureai-*.sqlite3"), key=lambda path: path.stat().st_mtime, reverse=True)
@@ -128,15 +141,51 @@ async def _scheduled_database_backups():
 
 
 def _init_auth_store():
-    with connect() as db:
+    with connect_master() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
             token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, csrf_hash TEXT NOT NULL,
-            expires_at INTEGER NOT NULL, created_at TEXT NOT NULL
+            expires_at INTEGER NOT NULL, created_at TEXT NOT NULL,
+            tenant_id TEXT NOT NULL DEFAULT 'default'
         )""")
+        session_columns = {row["name"] for row in db.execute("PRAGMA table_info(auth_sessions)").fetchall()}
+        if "tenant_id" not in session_columns:
+            db.execute("ALTER TABLE auth_sessions ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
         db.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(time.time()),))
         db.execute("""CREATE TABLE IF NOT EXISTS auth_login_attempts (
             ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started INTEGER NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_tenants (
+            tenant_id TEXT PRIMARY KEY, company_name TEXT NOT NULL,
+            database_path TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_workspace_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL,
+            email TEXT NOT NULL, full_name TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'admin', created_at TEXT NOT NULL,
+            FOREIGN KEY(tenant_id) REFERENCES procureai_tenants(tenant_id),
+            UNIQUE(tenant_id,email)
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_magic_links (
+            token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, purpose TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}', expires_at INTEGER NOT NULL,
+            consumed_at INTEGER, created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_magic_attempts (
+            ip_hash TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started INTEGER NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_supplier_portal_tenants (
+            token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, expires_at TEXT NOT NULL
+        )""")
+        default_path = str(get_default_database_path().resolve())
+        profile = db.execute("SELECT company_name FROM company_profile WHERE id=1").fetchone()
+        default_name = (profile["company_name"] if profile else "") or "Existing ProcureAI workspace"
+        db.execute("""INSERT OR IGNORE INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at)
+            VALUES('default',?,?, 'active', ?)""", (default_name, default_path, _now()))
+        admin_email = os.getenv("PROCUREAI_ADMIN_EMAIL", "").strip().lower()
+        if admin_email and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", admin_email):
+            db.execute("""INSERT OR IGNORE INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at)
+                VALUES('default',?,'Workspace administrator','admin',?)""", (admin_email, _now()))
 
 def _password_matches(password: str) -> bool:
     encoded = os.getenv("PROCUREAI_ADMIN_PASSWORD_HASH", "")
@@ -580,11 +629,77 @@ def _token_hash(token: str) -> str:
 def _session_record(token: str):
     if not token:
         return None
-    with connect() as db:
+    with connect_master() as db:
         return db.execute(
-            "SELECT username,csrf_hash,expires_at FROM auth_sessions WHERE token_hash=? AND expires_at>?",
+            "SELECT username,csrf_hash,expires_at,tenant_id FROM auth_sessions WHERE token_hash=? AND expires_at>?",
             (_token_hash(token), int(time.time())),
         ).fetchone()
+
+
+def _workspace_directory() -> Path:
+    configured = os.getenv("PROCUREAI_WORKSPACES_DIR", "").strip()
+    return Path(configured).expanduser().resolve() if configured else (get_default_database_path().parent / "workspaces").resolve()
+
+
+def _tenant_database_path(tenant_id: str) -> Path:
+    if tenant_id == "default":
+        return get_default_database_path().resolve()
+    with connect_master() as db:
+        tenant = db.execute("SELECT database_path,status FROM procureai_tenants WHERE tenant_id=?", (tenant_id,)).fetchone()
+    if not tenant or tenant["status"] != "active":
+        raise HTTPException(status_code=401, detail="Workspace is unavailable. Request a new sign-in link.")
+    path = Path(tenant["database_path"]).expanduser().resolve()
+    root = _workspace_directory()
+    if root not in path.parents or path.suffix not in (".db", ".sqlite3"):
+        raise HTTPException(status_code=500, detail="Workspace storage configuration is invalid.")
+    return path
+
+
+def _initialize_workspace_database(path: Path, profile: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    context_token = set_database_path(path)
+    try:
+        dashboard_module.init_db()
+        init_store()
+        # Ensure the agentic intake table exists in this company's own database.
+        SQLiteRequestStore()
+        # These are the application-level relationship and audit tables normally
+        # created during startup, now initialized inside the new company's database.
+        with connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS project_quotations (
+                project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+                quote_id INTEGER NOT NULL, linked_by TEXT NOT NULL DEFAULT '',
+                linked_at TEXT NOT NULL, PRIMARY KEY(project_id,quote_id))""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_project_quotations_quote ON project_quotations(quote_id)")
+            db.execute("""CREATE TABLE IF NOT EXISTS project_purchase_requests (
+                project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+                request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+                linked_by TEXT NOT NULL DEFAULT '', linked_at TEXT NOT NULL,
+                PRIMARY KEY(project_id,request_id), UNIQUE(request_id))""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_project_purchase_requests_project ON project_purchase_requests(project_id)")
+            db.execute("""CREATE TABLE IF NOT EXISTS project_closures (
+                project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
+                completed_at TEXT NOT NULL, closed_by TEXT NOT NULL DEFAULT '',
+                completion_note TEXT NOT NULL DEFAULT '', progress_at_close REAL NOT NULL DEFAULT 0)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
+                entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
+            # New workspaces start clean: do not copy seeded sample suppliers or demo records.
+            db.execute("DELETE FROM suppliers")
+            db.execute("""INSERT INTO company_profile
+                (id,company_name,registration_number,industry,services_json,service_modes_json,
+                 client_segments_json,currency,updated_at)
+                VALUES(1,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET company_name=excluded.company_name,
+                registration_number=excluded.registration_number,industry=excluded.industry,
+                services_json=excluded.services_json,service_modes_json=excluded.service_modes_json,
+                client_segments_json=excluded.client_segments_json,currency=excluded.currency,
+                updated_at=excluded.updated_at""",
+                (profile["company_name"], profile.get("registration_number",""), profile.get("industry",""),
+                 "[]","[]","[]",profile.get("currency","NGN"),_now()))
+    finally:
+        reset_database_path(context_token)
 
 def _origin_allowed(origin: str | None) -> bool:
     if not origin:
@@ -595,27 +710,64 @@ def _origin_allowed(origin: str | None) -> bool:
 @app.middleware("http")
 async def require_browser_session(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/api/") and not path.startswith("/api/v1/") and path != "/api/auth/login" and not path.startswith("/api/supplier-portal/") and request.method != "OPTIONS":
-        token = request.cookies.get(SESSION_COOKIE, "")
-        session = _session_record(token)
+    public_auth = {
+        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify"
+    }
+    tenant_context = None
+    public_supplier_portal = path.startswith("/supplier-portal/") or path.startswith("/api/supplier-portal/")
+    if public_supplier_portal:
+        supplier_token = path.rsplit("/", 1)[-1]
+        with connect_master() as master:
+            mapped = master.execute("SELECT tenant_id,expires_at FROM procureai_supplier_portal_tenants WHERE token_hash=?", (_token_hash(supplier_token),)).fetchone()
+        tenant_id = "default"
+        if mapped:
+            try:
+                if datetime.fromisoformat(mapped["expires_at"].replace("Z","+00:00")).timestamp() > time.time():
+                    tenant_id = mapped["tenant_id"]
+            except (TypeError,ValueError):
+                tenant_id = "default"
+        try:
+            tenant_context = set_database_path(_tenant_database_path(tenant_id))
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control":"no-store"})
+    elif path.startswith("/api/") and not path.startswith("/api/v1/") and path not in public_auth and not path.startswith("/api/supplier-portal/") and request.method != "OPTIONS":
+        session = _session_record(request.cookies.get(SESSION_COOKIE, ""))
         if not session:
             return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"Cache-Control": "no-store"})
+        tenant_id = session["tenant_id"] or "default"
+        try:
+            tenant_context = set_database_path(_tenant_database_path(tenant_id))
+            with connect_master() as master:
+                tenant = master.execute("SELECT company_name FROM procureai_tenants WHERE tenant_id=? AND status='active'", (tenant_id,)).fetchone()
+            if not tenant:
+                reset_database_path(tenant_context)
+                return JSONResponse({"detail": "Workspace is unavailable"}, status_code=401, headers={"Cache-Control": "no-store"})
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control": "no-store"})
         request.state.auth_user = session["username"]
+        request.state.auth_tenant_id = tenant_id
+        request.state.auth_company_name = tenant["company_name"]
         if request.method not in ("GET", "HEAD"):
             csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
             csrf_header = request.headers.get("X-CSRF-Token", "")
             if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+                reset_database_path(tenant_context)
                 return JSONResponse({"detail": "CSRF validation failed"}, status_code=403, headers={"Cache-Control": "no-store"})
             supplied_hash = hashlib.sha256(csrf_header.encode("utf-8")).hexdigest()
             if not hmac.compare_digest(supplied_hash, session["csrf_hash"]):
+                reset_database_path(tenant_context)
                 return JSONResponse({"detail": "CSRF validation failed"}, status_code=403, headers={"Cache-Control": "no-store"})
-    elif path == "/api/auth/login" and request.method == "POST":
+    elif path in ("/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify") and request.method == "POST":
         if not _origin_allowed(request.headers.get("origin")):
             return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
-    response = await call_next(request)
-    if path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
-    return response
+    try:
+        response = await call_next(request)
+        if path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        if tenant_context is not None:
+            reset_database_path(tenant_context)
 
 
 async def verify_api_key(api_key: Optional[str] = Security(api_key_header)):
@@ -1048,6 +1200,172 @@ class LoginPayload(BaseModel):
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=256)
 
+
+class MagicLinkRequestPayload(BaseModel):
+    action: str = Field(pattern="^(register|signin)$")
+    email: str = Field(min_length=5, max_length=254)
+    full_name: str = Field(default="", max_length=160)
+    company_name: str = Field(default="", max_length=200)
+    registration_number: str = Field(default="", max_length=80)
+    industry: str = Field(default="", max_length=160)
+    currency: str = Field(default="NGN", pattern="^(NGN|USD|GBP|EUR)$")
+
+
+class MagicLinkVerifyPayload(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+def _send_workspace_magic_link(email: str, raw_token: str | None, request: Request, purpose: str, workspace_options: list[dict] | None = None) -> None:
+    base = (os.getenv("PROCUREAI_PUBLIC_URL") or os.getenv("APP_BASE_URL") or str(request.base_url)).split(",")[0].strip().rstrip("/")
+    options = workspace_options or [{"company_name":"your ProcureAI workspace","token":raw_token or ""}]
+    links = [(str(item.get("company_name") or "ProcureAI workspace"),
+              base + "/?magic_token=" + urllib.parse.quote(str(item.get("token") or ""), safe=""))
+             for item in options]
+    if purpose == "register":
+        intro = "Use the secure link below to verify your email and create your company workspace."
+    elif len(links) > 1:
+        intro = "Choose the company workspace you want to open. Each link verifies your email and signs you into that workspace."
+    else:
+        intro = "Use the secure link below to sign in to your ProcureAI workspace."
+    text_body = "Hello,\n\n" + intro + "\n\n" + "\n".join(
+        company + ": " + link for company, link in links
+    ) + "\n\nEach link expires in 15 minutes and can be used only once. If you did not request it, ignore this email.\n\nProcureAI"
+    html_links = "".join(
+        '<p style="margin:14px 0"><a href="' + html.escape(link, quote=True) +
+        '" style="display:inline-block;background:#173f35;color:#fff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold">' +
+        html.escape(company) + '</a></p>' for company, link in links
+    )
+    html_body = f"""<!doctype html><html lang="en"><body style="margin:0;padding:28px 14px;background:#f3f5f7;font-family:Arial,sans-serif;color:#253247">
+      <main style="max-width:560px;margin:auto;background:#fff;border:1px solid #e4e8ed;border-radius:12px;padding:30px">
+      <div style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#1b7558">PROCUREAI</div>
+      <h2 style="margin:16px 0 8px;color:#1b2d43">Your secure sign-in link</h2>
+      <p style="line-height:1.7;color:#5e6b7a">{html.escape(intro)}</p>
+      {html_links}
+      <p style="font-size:12px;line-height:1.6;color:#7c8794">Each link expires in 15 minutes and works once. If you did not request it, ignore this message.</p>
+      </main></body></html>"""
+    message = EmailMessage()
+    message["Subject"] = "Your ProcureAI secure sign-in link"
+    message["To"] = email
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    _deliver_supplier_email(message, email, text_body, html_body)
+
+@app.post("/api/auth/magic/request")
+def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Request):
+    email = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    client_ip = request.client.host if request.client else "unknown"
+    ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
+    now_epoch = int(time.time())
+    token_digests = []
+    workspace_options = []
+    raw_token = None
+    with connect_master() as db:
+        attempt = db.execute("SELECT attempts,window_started FROM procureai_magic_attempts WHERE ip_hash=?", (ip_hash,)).fetchone()
+        if attempt and now_epoch - attempt["window_started"] < 900 and attempt["attempts"] >= 5:
+            raise HTTPException(status_code=429, detail="Too many email-link requests. Wait 15 minutes and try again.")
+        if not attempt or now_epoch - attempt["window_started"] >= 900:
+            db.execute("INSERT INTO procureai_magic_attempts(ip_hash,attempts,window_started) VALUES(?,0,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,window_started=excluded.window_started", (ip_hash, now_epoch))
+        db.execute("UPDATE procureai_magic_attempts SET attempts=attempts+1 WHERE ip_hash=?", (ip_hash,))
+        if payload.action == "register":
+            if len(payload.company_name.strip()) < 2:
+                raise HTTPException(status_code=422, detail="Enter your company or organisation name.")
+            pending = {
+                "full_name": payload.full_name.strip(), "company_name": payload.company_name.strip(),
+                "registration_number": payload.registration_number.strip(),
+                "industry": payload.industry.strip(), "currency": payload.currency,
+            }
+            raw_token = secrets.token_urlsafe(40)
+            digest = _token_hash(raw_token)
+            token_digests.append(digest)
+            db.execute("""INSERT INTO procureai_magic_links(token_hash,email,purpose,payload_json,expires_at,created_at)
+                VALUES(?,?,?,?,?,?)""",
+                (digest,email,"register",json.dumps(pending),now_epoch+900,_now()))
+            workspace_options = [{"company_name":pending["company_name"],"token":raw_token}]
+        else:
+            memberships = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
+                JOIN procureai_tenants t ON t.tenant_id=u.tenant_id
+                WHERE u.email=? AND t.status='active' ORDER BY t.created_at DESC""", (email,)).fetchall()
+            if not memberships:
+                # Do not reveal whether an email address has a ProcureAI account.
+                return {"success": True, "message": "If this email has a ProcureAI workspace, a secure sign-in link will arrive shortly."}
+            for membership in memberships:
+                token = secrets.token_urlsafe(40)
+                digest = _token_hash(token)
+                token_digests.append(digest)
+                db.execute("""INSERT INTO procureai_magic_links(token_hash,email,purpose,payload_json,expires_at,created_at)
+                    VALUES(?,?,?,?,?,?)""",
+                    (digest,email,"signin",json.dumps({"tenant_id":membership["tenant_id"]}),now_epoch+900,_now()))
+                workspace_options.append({"company_name":membership["company_name"],"token":token})
+    try:
+        _send_workspace_magic_link(email, raw_token, request, payload.action, workspace_options)
+    except HTTPException:
+        with connect_master() as db:
+            db.executemany("DELETE FROM procureai_magic_links WHERE token_hash=? AND consumed_at IS NULL",
+                [(digest,) for digest in token_digests])
+        raise
+    return {"success": True, "message": "A one-time sign-in link has been sent. Check your inbox."}
+
+@app.post("/api/auth/magic/verify")
+def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Response):
+    digest = _token_hash(payload.token)
+    now_epoch = int(time.time())
+    with connect_master() as db:
+        magic = db.execute("SELECT * FROM procureai_magic_links WHERE token_hash=?", (digest,)).fetchone()
+    if not magic or magic["consumed_at"] is not None or int(magic["expires_at"]) <= now_epoch:
+        raise HTTPException(status_code=410, detail="This sign-in link is invalid, expired or already used. Request a new link.")
+    email = magic["email"]
+    purpose = magic["purpose"]
+    pending = json.loads(magic["payload_json"] or "{}")
+    if purpose == "register":
+        tenant_id = "org_" + uuid.uuid4().hex
+        database_path = (_workspace_directory() / (tenant_id + ".sqlite3")).resolve()
+        profile = {
+            "company_name": pending["company_name"],
+            "registration_number": pending.get("registration_number", ""),
+            "industry": pending.get("industry", ""),
+            "currency": pending.get("currency", "NGN"),
+        }
+        _initialize_workspace_database(database_path, profile)
+    else:
+        tenant_id = pending.get("tenant_id", "")
+        profile = None
+    session_token = secrets.token_urlsafe(48)
+    csrf = secrets.token_urlsafe(32)
+    expires = now_epoch + SESSION_TTL_SECONDS
+    try:
+        with connect_master() as db:
+            current = db.execute("SELECT consumed_at,expires_at FROM procureai_magic_links WHERE token_hash=?", (digest,)).fetchone()
+            if not current or current["consumed_at"] is not None or int(current["expires_at"]) <= now_epoch:
+                raise HTTPException(status_code=410, detail="This sign-in link has already been used or expired.")
+            if purpose == "register":
+                db.execute("INSERT INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at) VALUES(?,?,?,'active',?)",
+                    (tenant_id,profile["company_name"],str(database_path),_now()))
+                db.execute("INSERT INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at) VALUES(?,?,?,'admin',?)",
+                    (tenant_id,email,pending.get("full_name",""),_now()))
+            user = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
+                JOIN procureai_tenants t ON t.tenant_id=u.tenant_id
+                WHERE u.email=? AND u.tenant_id=? AND t.status='active'""", (email,tenant_id)).fetchone()
+            if not user:
+                raise HTTPException(status_code=401, detail="Workspace access could not be verified. Request a new sign-in link.")
+            consumed = db.execute("UPDATE procureai_magic_links SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL",
+                (_now(),digest))
+            if consumed.rowcount != 1:
+                raise HTTPException(status_code=410, detail="This sign-in link has already been used.")
+            db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at,tenant_id) VALUES(?,?,?,?,?,?)",
+                (_token_hash(session_token),email,hashlib.sha256(csrf.encode()).hexdigest(),expires,_now(),tenant_id))
+    except Exception:
+        if purpose == "register" and database_path.exists():
+            database_path.unlink(missing_ok=True)
+        raise
+    response.set_cookie(SESSION_COOKIE,session_token,max_age=SESSION_TTL_SECONDS,httponly=True,
+        secure=COOKIE_SECURE,samesite="lax",path="/")
+    response.set_cookie(CSRF_COOKIE,csrf,max_age=SESSION_TTL_SECONDS,httponly=False,
+        secure=COOKIE_SECURE,samesite="lax",path="/")
+    return {"success":True,"username":email,"tenant_id":tenant_id,"company_name":user["company_name"],"expires_in":SESSION_TTL_SECONDS}
+
+
 @app.post("/api/auth/login")
 async def login(request: Request, response: Response):
     # Accept both the normal JSON/AJAX request and a safe POST form fallback.
@@ -1069,23 +1387,23 @@ async def login(request: Request, response: Response):
     client_ip = request.client.host if request.client else "unknown"
     ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
     now_epoch = int(time.time())
-    with connect() as db:
+    with connect_master() as db:
         attempt = db.execute("SELECT attempts,window_started FROM auth_login_attempts WHERE ip_hash=?", (ip_hash,)).fetchone()
         if attempt and now_epoch - attempt["window_started"] < 900 and attempt["attempts"] >= 5:
             raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait 15 minutes and try again.")
         if not attempt or now_epoch - attempt["window_started"] >= 900:
             db.execute("INSERT INTO auth_login_attempts(ip_hash,attempts,window_started) VALUES(?,0,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=0,window_started=excluded.window_started", (ip_hash, now_epoch))
     if not hmac.compare_digest(payload.username, configured_username) or not _password_matches(payload.password):
-        with connect() as db:
+        with connect_master() as db:
             db.execute("INSERT INTO auth_login_attempts(ip_hash,attempts,window_started) VALUES(?,1,?) ON CONFLICT(ip_hash) DO UPDATE SET attempts=attempts+1", (ip_hash, now_epoch))
         raise HTTPException(status_code=401, detail="Incorrect username or password")
-    with connect() as db:
+    with connect_master() as db:
         db.execute("DELETE FROM auth_login_attempts WHERE ip_hash=?", (ip_hash,))
     token = secrets.token_urlsafe(48)
     csrf = secrets.token_urlsafe(32)
     expires = int(time.time()) + SESSION_TTL_SECONDS
-    with connect() as db:
-        db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at) VALUES(?,?,?,?,?)",
+    with connect_master() as db:
+        db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at,tenant_id) VALUES(?,?,?,?,?,'default')",
                    (_token_hash(token), configured_username, hashlib.sha256(csrf.encode()).hexdigest(), expires, _now()))
     response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SECONDS, httponly=True,
                         secure=COOKIE_SECURE, samesite="lax", path="/")
@@ -1099,13 +1417,18 @@ async def login(request: Request, response: Response):
 
 @app.get("/api/auth/me")
 def auth_me(request: Request):
-    return {"authenticated": True, "username": getattr(request.state, "auth_user", "")}
+    return {
+        "authenticated": True,
+        "username": getattr(request.state, "auth_user", ""),
+        "tenant_id": getattr(request.state, "auth_tenant_id", "default"),
+        "company_name": getattr(request.state, "auth_company_name", ""),
+    }
 
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response):
     token = request.cookies.get(SESSION_COOKIE, "")
     if token:
-        with connect() as db:
+        with connect_master() as db:
             db.execute("DELETE FROM auth_sessions WHERE token_hash=?", (_token_hash(token),))
     response.delete_cookie(SESSION_COOKIE, path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
     response.delete_cookie(CSRF_COOKIE, path="/", secure=COOKIE_SECURE, httponly=False, samesite="lax")
@@ -1350,7 +1673,7 @@ def decide_award(po_number: str, payload: AwardApprovalRequest):
 
 
 # Agentic intake is mounted on the same database path as the dashboard and BOQ workflow.
-intake_store = SQLiteRequestStore(os.getenv("PROCUREAI_DB_PATH", str(BASE_DIR / "procureai.db")))
+intake_store = SQLiteRequestStore()
 intake_agent = IntakeAgent(intake_store)
 
 
@@ -2410,7 +2733,7 @@ def _resolve_database_backup(filename: str) -> Path:
     if (Path(filename).name != filename or not filename.startswith("procureai-")
             or not filename.endswith(".sqlite3")):
         raise HTTPException(status_code=404, detail="Database backup not found")
-    backup_dir = Path(os.getenv("PROCUREAI_BACKUP_DIR", str(_database_file().parent / "backups"))).resolve()
+    backup_dir = _backup_directory(_database_file()).resolve()
     candidate = (backup_dir / filename).resolve()
     if candidate.parent != backup_dir or not candidate.is_file():
         raise HTTPException(status_code=404, detail="Database backup not found")

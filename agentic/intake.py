@@ -17,6 +17,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable, Optional
+from procureai_store import get_database_path
 
 D = Decimal
 DEFAULT_LOCATION = "Port Harcourt, Rivers State, Nigeria"
@@ -114,7 +115,7 @@ def deterministic_extract(text: str) -> ProcurementRequest:
 class SQLiteRequestStore:
     """Durable request storage. SQLite is suitable for local development."""
     def __init__(self, path: str | Path | None = None):
-        self.path = str(path or os.getenv("PROCUREAI_DB_PATH", Path(__file__).resolve().parent.parent / "procureai.db"))
+        self.path = str(path) if path is not None else None
         with self._connect() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS procurement_intake (
                 id TEXT PRIMARY KEY, status TEXT NOT NULL, payload TEXT NOT NULL,
@@ -122,8 +123,9 @@ class SQLiteRequestStore:
             )""")
 
     def _connect(self):
-        Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=30)
+        database_path = Path(self.path).expanduser().resolve() if self.path else get_database_path()
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(database_path, timeout=30)
         db.execute("PRAGMA busy_timeout=30000")
         db.row_factory = sqlite3.Row
         return db

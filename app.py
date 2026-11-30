@@ -16,6 +16,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+from procureai_store import get_database_path
 
 BASE = Path(__file__).resolve().parent
 DB = Path(os.getenv("PROCUREAI_DB_PATH", str(BASE / "procureai.db")))
@@ -28,8 +29,9 @@ def money(value):
 
 
 def connect():
-    DB.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB, timeout=30)
+    database_path = get_database_path()
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(database_path, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
     con.execute("PRAGMA busy_timeout=30000")

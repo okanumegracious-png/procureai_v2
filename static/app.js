@@ -22,11 +22,15 @@ function setFormSubmitLabel(form, label) {
 }
 function showLogin(message = "") {
   document.getElementById("loginScreen").hidden = false;
+  const onboarding = document.getElementById("onboardingScreen");
+  if (onboarding) onboarding.hidden = true;
   document.getElementById("appShell").hidden = true;
   document.getElementById("loginError").textContent = message;
 }
 function showApp() {
   document.getElementById("loginScreen").hidden = true;
+  const onboarding = document.getElementById("onboardingScreen");
+  if (onboarding) onboarding.hidden = true;
   document.getElementById("appShell").hidden = false;
 }
 let currentPage = "overview";

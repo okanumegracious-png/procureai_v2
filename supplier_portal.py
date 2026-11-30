@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 import app as dashboard_module
+from procureai_store import connect_master, get_database_path
 
 router = APIRouter()
 INVITE_DAYS = 14
@@ -195,6 +196,16 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
             text_body="Dear "+s["name"]+",\n\nYou are invited to submit a quotation for "+req["code"]+"."+project_text+"\n\nPURCHASE REQUEST\nItem: "+req["material"]+"\nCategory: "+str(req["category"])+"\nQuantity: "+str(req["quantity"])+" "+str(req["unit"])+"\nDelivery location: "+str(req["site"])+"\nRequired by: "+str(req["required_by"])+"\n\nTechnical requirements:\n"+str(req["additional_information"] or "See request details.")+"\n\nPlease prepare a competitive, realistic quotation that considers the published overall project budget and the full scope. The overall project budget covers the entire project, not necessarily this individual purchase request.\n\nSubmit securely using your unique link (valid for "+str(INVITE_DAYS)+" days):\n"+link+"\n\nThis invitation is not a purchase order or award."
             body=f"""<!doctype html><html><body style="margin:0;padding:24px;background:#f3f5f8;font:14px Arial;color:#243044"><main style="max-width:640px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><header style="background:#172b4d;color:white;padding:24px"><b style="color:#f5a623">PROCUREAI</b><h2>Request for Quotation</h2><span>{safe(req['code'])}</span></header><section style="padding:26px"><p>Dear <b>{safe(s['name'])}</b>,</p><p>You are invited to submit a quotation for this procurement requirement.</p><table style="width:100%;border-collapse:collapse"><tr><td style="padding:9px;background:#f7f9fc">Item</td><td style="padding:9px">{safe(req['material'])}</td></tr><tr><td style="padding:9px;background:#f7f9fc">Category</td><td style="padding:9px">{safe(req['category'])}</td></tr><tr><td style="padding:9px;background:#f7f9fc">Quantity</td><td style="padding:9px">{safe(str(req['quantity'])+' '+str(req['unit']))}</td></tr><tr><td style="padding:9px;background:#f7f9fc">Delivery location</td><td style="padding:9px">{safe(req['site'])}</td></tr><tr><td style="padding:9px;background:#f7f9fc">Required by</td><td style="padding:9px">{safe(req['required_by'])}</td></tr></table>{_project_brief_html(project_brief, safe)}<h3>Technical requirements</h3><p style="white-space:pre-wrap;line-height:1.6">{safe(req['additional_information'] or 'No additional specification supplied.')}</p><p style="margin:26px 0"><a href="{safe(link)}" style="background:#2457c5;color:white;text-decoration:none;padding:14px 22px;border-radius:8px;font-weight:bold">Submit quotation securely</a></p><p style="font-size:12px;color:#64748b">This unique link expires in {INVITE_DAYS} days. This RFQ is not a purchase order, award or authority to commence supply.</p></section></main></body></html>"""
             try:
+                with connect_master() as platform_db:
+                    tenant_record = platform_db.execute(
+                        "SELECT tenant_id FROM procureai_tenants WHERE database_path=?",
+                        (str(get_database_path().resolve()),),
+                    ).fetchone()
+                    portal_tenant_id = tenant_record["tenant_id"] if tenant_record else "default"
+                    platform_db.execute(
+                        "INSERT OR REPLACE INTO procureai_supplier_portal_tenants(token_hash,tenant_id,expires_at) VALUES(?,?,?)",
+                        (_hash(raw), portal_tenant_id, expires),
+                    )
                 _send_email(email,subject,text_body,body)
                 db.execute("UPDATE supplier_rfq_invites SET status='sent',sent_at=? WHERE id=?",( _now(),invite_id))
                 sent.append({"supplier":s["name"],"email":email})
