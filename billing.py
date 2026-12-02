@@ -587,7 +587,9 @@ def create_checkout(payload: CheckoutRequest, request: Request):
         checkout_payload["cancel_url"] = cancel_url
     checkout = _bachs_object(_bachs_request(
         "POST", "/v1/checkout-sessions", checkout_payload,
-        idempotency_key=f"procureai-checkout-{tenant_id}-{uuid.uuid4().hex}",
+        # A stable 30-minute key makes retries safe if Bachs created the session
+        # but the response was lost before we persisted its checkout ID.
+        idempotency_key=f"procureai-checkout-{tenant_id}-{payload.plan_code}-{payload.currency.lower()}-{int(time.time() // 1800)}",
     ))
     checkout_id = str(checkout.get("checkout_id") or checkout.get("id") or "")
     checkout_url = str(checkout.get("checkout_url") or "")
