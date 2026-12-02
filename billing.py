@@ -191,15 +191,20 @@ def create_trial_in_transaction(db: sqlite3.Connection, tenant_id: str, currency
 
 def _expire_trial_if_needed(db: sqlite3.Connection, tenant_id: str, now: datetime) -> sqlite3.Row:
     row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
-    if row and row["status"] == "trialing":
-        try:
-            expired = not row["trial_ends_at"] or datetime.fromisoformat(row["trial_ends_at"].replace("Z", "+00:00")) <= now
-        except (ValueError, TypeError):
-            expired = True
-        if expired:
-            db.execute("UPDATE billing_subscriptions SET status='expired',updated_at=? WHERE tenant_id=?",
-                       (_iso(now), tenant_id))
-            row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+    if row:
+        expiry = row["trial_ends_at"] if row["status"] == "trialing" else (
+            row["current_period_end"] if row["status"] == "active" and
+            (row["cancel_at_period_end"] or (row["provider"] == "bachs" and not row["provider_subscription_id")) else None
+        )
+        if expiry:
+            try:
+                expired = datetime.fromisoformat(expiry.replace("Z", "+00:00")) <= now
+            except (ValueError, TypeError):
+                expired = True
+            if expired:
+                db.execute("UPDATE billing_subscriptions SET status='expired',updated_at=? WHERE tenant_id=?",
+                           (_iso(now), tenant_id))
+                row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
     return row
 
 
