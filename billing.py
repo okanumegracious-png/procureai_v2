@@ -425,8 +425,11 @@ def process_bachs_event(event: dict[str, Any]) -> dict[str, Any]:
                 currency = str(data.get("currency") or "").upper()
                 cart = data.get("product_cart") if isinstance(data.get("product_cart"), list) else []
                 product_ids = {str(item.get("product_id")) for item in cart if isinstance(item, dict)}
-                if (amount_minor == int(checkout["amount_minor"]) and currency == checkout["currency"]
-                        and checkout["product_id"] in product_ids):
+                # The signed checkout ID and product ID tie this collection to the
+                # server-priced plan. A customer-borne processing fee can make the
+                # gross amount larger than the catalogue amount.
+                if (amount_minor is not None and amount_minor >= int(checkout["amount_minor"])
+                        and currency == checkout["currency"] and checkout["product_id"] in product_ids):
                     period_start = _now()
                     period_end = period_start + timedelta(days=30)
                     db.execute("""UPDATE billing_subscriptions SET plan_code=?,status='active',currency=?,
@@ -465,6 +468,32 @@ def process_bachs_event(event: dict[str, Any]) -> dict[str, Any]:
                          customer.get("customer_id") or customer.get("id"),data.get("subscription_id"),
                          data.get("current_period_start"),data.get("current_period_end"),
                          int(bool(data.get("cancel_at_period_end"))),event_created,tenant_id))
+        elif event_type == "invoice.paid":
+            subscription_data = data.get("subscription") if isinstance(data.get("subscription"),dict) else {}
+            provider_subscription_id = str(subscription_data.get("subscription_id") or "")
+            subscription = db.execute("SELECT tenant_id,updated_at FROM billing_subscriptions WHERE provider_subscription_id=?",
+                                      (provider_subscription_id,)).fetchone()
+            amount_minor = _minor_units(data.get("amount_paid") or data.get("total"))
+            if subscription and data.get("status") == "paid" and amount_minor is not None:
+                if not subscription["updated_at"] or subscription["updated_at"] <= event_created:
+                    currency = str(data.get("currency") or "USD").upper()
+                    db.execute("""UPDATE billing_subscriptions SET status='active',currency=?,
+                        current_period_start=?,current_period_end=?,updated_at=? WHERE tenant_id=?""",
+                        (currency,data.get("period_start"),data.get("period_end"),event_created,subscription["tenant_id"]))
+                    db.execute("""INSERT OR IGNORE INTO billing_payments
+                        (id,tenant_id,subscription_id,provider,provider_payment_id,amount_minor,currency,status,description,created_at)
+                        VALUES(?,?,?,'bachs',?,?,?,'succeeded',?,?)""",
+                        (str(uuid.uuid4()),subscription["tenant_id"],provider_subscription_id,
+                         str(data.get("invoice_id") or event_id),amount_minor,currency,
+                         "ProcureAI subscription renewal",event_created))
+        elif event_type == "invoice.payment_failed":
+            subscription_data = data.get("subscription") if isinstance(data.get("subscription"),dict) else {}
+            provider_subscription_id = str(subscription_data.get("subscription_id") or "")
+            subscription = db.execute("SELECT tenant_id,updated_at FROM billing_subscriptions WHERE provider_subscription_id=?",
+                                      (provider_subscription_id,)).fetchone()
+            if subscription and (not subscription["updated_at"] or subscription["updated_at"] <= event_created):
+                db.execute("UPDATE billing_subscriptions SET status='past_due',updated_at=? WHERE tenant_id=?",
+                           (event_created,subscription["tenant_id"]))
         event_metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         db.execute("UPDATE billing_events SET processed_at=?,tenant_id=? WHERE provider_event_id=?",
                    (now, str(event_metadata.get("tenant_id") or "") or None, event_id))
