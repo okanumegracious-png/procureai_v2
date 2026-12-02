@@ -719,7 +719,10 @@ def _origin_allowed(origin: str | None) -> bool:
 async def require_browser_session(request: Request, call_next):
     path = request.url.path
     public_auth = {
-        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify"
+        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify",
+        # Provider webhooks authenticate with their own signed raw-body secret,
+        # not a browser session or CSRF cookie.
+        "/api/billing/webhooks/bachs",
     }
     tenant_context = None
     public_supplier_portal = path.startswith("/supplier-portal/") or path.startswith("/api/supplier-portal/")
