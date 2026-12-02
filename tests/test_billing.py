@@ -183,3 +183,36 @@ def test_ngn_one_off_subscription_expires_after_paid_period(tmp_path, monkeypatc
             WHERE tenant_id='tenant-a'""")
     subscription = billing.get_subscription_for_tenant("tenant-a")
     assert subscription["status"] == "expired"
+
+
+
+def test_bachs_invoice_paid_renews_usd_period_and_records_payment(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    billing.get_subscription_for_tenant("tenant-a")
+    with connect_master() as db:
+        db.execute("""UPDATE billing_subscriptions SET provider='bachs',status='active',
+            provider_subscription_id='sub_renewal_test',updated_at='2026-12-02T10:00:00Z'
+            WHERE tenant_id='tenant-a'""")
+    event = {
+        "id": "evt_invoice_paid_test",
+        "type": "invoice.paid",
+        "created_at": "2026-12-02T14:00:00Z",
+        "data": {
+            "invoice_id": "inv_renewal_test",
+            "subscription": {"subscription_id": "sub_renewal_test"},
+            "status": "paid",
+            "currency": "USD",
+            "amount_paid": "59.00",
+            "period_start": "2026-12-02T14:00:00Z",
+            "period_end": "2027-01-02T14:00:00Z",
+            "metadata": {},
+        },
+    }
+    billing.process_bachs_event(event)
+    with connect_master() as db:
+        sub = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id='tenant-a'").fetchone()
+        payment = db.execute("SELECT * FROM billing_payments WHERE tenant_id='tenant-a'").fetchone()
+    assert sub["status"] == "active"
+    assert sub["current_period_end"] == "2027-01-02T14:00:00Z"
+    assert payment["provider_payment_id"] == "inv_renewal_test"
+    assert payment["amount_minor"] == 5900
