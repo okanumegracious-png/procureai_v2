@@ -559,18 +559,23 @@ def create_checkout(payload: CheckoutRequest, request: Request):
     if "@" not in email:
         raise HTTPException(status_code=400, detail="A valid workspace email is required for Bachs checkout. Sign in with the organisation email address.")
     subscription = get_subscription_for_tenant(tenant_id, _currency_for_current_workspace())
-    if subscription["status"] == "active":
-        raise HTTPException(status_code=409, detail="This workspace already has an active subscription. Cancel or wait for the current period to end before starting another plan.")
+    if subscription["status"] == "active" or (
+        subscription["provider_subscription_id"] and subscription["status"] in {"past_due","unpaid","paused"}
+    ):
+        raise HTTPException(status_code=409, detail="This workspace already has a live Bachs subscription. Resolve or cancel it before starting another plan.")
     cutoff = _iso(_now() - timedelta(minutes=30))
     with connect_master() as db:
-        pending = db.execute("""SELECT checkout_id,checkout_url,currency,recurring FROM billing_checkouts
-            WHERE tenant_id=? AND plan_code=? AND currency=? AND billing_interval=?
-            AND status='open' AND created_at>=? AND (expires_at IS NULL OR expires_at>?)
-            AND checkout_url IS NOT NULL ORDER BY created_at DESC LIMIT 1""",
-            (tenant_id,payload.plan_code,payload.currency,payload.interval,cutoff,_iso(_now()))).fetchone()
+        pending = db.execute("""SELECT checkout_id,checkout_url,plan_code,currency,billing_interval,recurring
+            FROM billing_checkouts WHERE tenant_id=? AND status='open' AND created_at>=?
+            AND (expires_at IS NULL OR expires_at>?) AND checkout_url IS NOT NULL
+            ORDER BY created_at DESC LIMIT 1""", (tenant_id,cutoff,_iso(_now()))).fetchone()
     if pending:
+        if (pending["plan_code"],pending["currency"],pending["billing_interval"]) != (
+            payload.plan_code,payload.currency,payload.interval
+        ):
+            raise HTTPException(status_code=409, detail="Another plan checkout is already open for this workspace. Finish or let it expire before choosing a different plan.")
         return {"checkout_url": pending["checkout_url"], "checkout_id": pending["checkout_id"],
-                "currency": pending["currency"], "billing_interval": "month",
+                "currency": pending["currency"], "billing_interval": pending["billing_interval"],
                 "recurring": bool(pending["recurring"]), "provider": "bachs_sandbox"}
     product_id, amount_minor, recurring = _ensure_bachs_product(payload.plan_code, payload.currency, payload.interval)
     checkout_payload: dict[str, Any] = {
