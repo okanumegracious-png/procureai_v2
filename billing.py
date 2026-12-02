@@ -178,6 +178,11 @@ def get_subscription_for_tenant(tenant_id: str, currency: str = "NGN") -> dict[s
 
 def consume_invoice_credit(tenant_id: str, at: datetime | None = None) -> dict[str, Any]:
     """Atomically consume one invoice credit; intended for invoice intake integration."""
+    # Resolve an expired trial before allowing usage, even if the customer has not
+    # opened the billing screen since the trial ended.
+    existing = get_subscription_for_tenant(tenant_id)
+    if existing["status"] not in {"trialing", "active"}:
+        raise ValueError("Subscription is not active")
     now = (at or _now()).astimezone(timezone.utc)
     month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
     if now.month == 12:

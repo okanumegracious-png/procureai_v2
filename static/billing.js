@@ -8,9 +8,9 @@
   }
   function readCookie(name){return document.cookie.split('; ').find(x=>x.startsWith(name+'='))?.split('=').slice(1).join('=')||''}
   function money(amount,currency){return new Intl.NumberFormat(undefined,{style:'currency',currency:currency||'NGN',maximumFractionDigits:2}).format((amount||0)/100)}
-  function renderPlans(plans){
+  function renderPlans(plans, currency){
     $('planList').innerHTML=plans.map(plan=>{
-      const price=plan.prices.NGN || plan.prices.USD;
+      const price=plan.prices[currency] || plan.prices.NGN || plan.prices.USD;
       return '<article class="billing-plan"><h3>'+escapeHtml(plan.name)+'</h3><strong>'+(price?escapeHtml(price.display):'Custom')+'</strong><p>'+escapeHtml(plan.description)+'</p><ul>'+plan.features.map(f=>'<li>'+escapeHtml(f)+'</li>').join('')+'</ul><button class="btn btn-ghost" disabled>Checkout coming soon</button></article>';
     }).join('');
   }
@@ -19,7 +19,7 @@
     $('billingMessage').textContent='';
     try{
       const [plans,sub,usage,history]=await Promise.all([api('/plans'),api('/subscription'),api('/usage'),api('/history')]);
-      renderPlans(plans.plans);
+      renderPlans(plans.plans, sub.subscription.currency);
       const s=sub.subscription;
       $('currentPlan').textContent=s.plan_name;
       $('subscriptionStatus').innerHTML='<span class="billing-status">'+escapeHtml(s.status)+'</span> · '+(s.status==='trialing'?'Trial ends '+new Date(s.trial_ends_at).toLocaleDateString():s.currency+' billing');
