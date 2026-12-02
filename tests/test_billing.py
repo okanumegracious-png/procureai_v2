@@ -88,3 +88,98 @@ def test_invoice_credit_can_be_compensated_after_failed_invoice_write(tmp_path, 
     with connect_master() as db:
         usage = db.execute("SELECT invoices_processed FROM billing_usage WHERE tenant_id='tenant-a'").fetchone()
     assert usage["invoices_processed"] == 0
+
+
+
+def test_bachs_signature_v2_accepts_valid_and_rejects_tampered_payload(monkeypatch):
+    import hashlib
+    import hmac
+    stamp = 1796212800
+    monkeypatch.setattr(billing.time, "time", lambda: stamp)
+    raw = b'{"id":"evt_test","type":"collection.succeeded"}'
+    secret = "whsec_sandbox_test"
+    digest = hmac.new(secret.encode(), str(stamp).encode() + b"." + raw, hashlib.sha256).hexdigest()
+    header = f"t={stamp},v1={digest}"
+    assert billing.verify_bachs_signature(raw, header, secret)
+    assert not billing.verify_bachs_signature(raw + b" ", header, secret)
+    assert not billing.verify_bachs_signature(raw, f"t={stamp-600},v1={digest}", secret)
+
+
+def test_bachs_ngn_payment_webhook_activates_plan_once(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    billing.get_subscription_for_tenant("tenant-a")
+    with connect_master() as db:
+        db.execute("""INSERT INTO billing_products
+            (id,plan_code,currency,billing_interval,provider_product_id,amount_minor,recurring,created_at)
+            VALUES('product-row','starter','NGN','month','prod_starter_ngn',2500000,0,'2026-12-02T00:00:00Z')""")
+        db.execute("""INSERT INTO billing_checkouts
+            (checkout_id,tenant_id,plan_code,currency,billing_interval,product_id,amount_minor,recurring,status,created_at)
+            VALUES('chk_test','tenant-a','starter','NGN','month','prod_starter_ngn',2500000,0,'open','2026-12-02T00:00:00Z')""")
+    event = {
+        "id": "evt_ngn_test",
+        "type": "collection.succeeded",
+        "created_at": "2026-12-02T12:00:00Z",
+        "data": {
+            "checkout_id": "chk_test",
+            "status": "SUCCEEDED",
+            "amount": "25000.00",
+            "currency": "NGN",
+            "charge_id": "ch_test",
+            "product_cart": [{"product_id": "prod_starter_ngn", "quantity": 1}],
+            "customer": {"id": "cust_test"},
+            "metadata": {"tenant_id": "tenant-a"},
+        },
+    }
+    assert billing.process_bachs_event(event)["duplicate"] is False
+    assert billing.process_bachs_event(event)["duplicate"] is True
+    with connect_master() as db:
+        sub = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id='tenant-a'").fetchone()
+        payment_count = db.execute("SELECT COUNT(*) FROM billing_payments WHERE tenant_id='tenant-a'").fetchone()[0]
+    assert sub["status"] == "active"
+    assert sub["plan_code"] == "starter"
+    assert sub["provider"] == "bachs"
+    assert payment_count == 1
+
+
+def test_bachs_usd_subscription_webhook_maps_tenant_and_expires_old_state(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    billing.get_subscription_for_tenant("tenant-a")
+    with connect_master() as db:
+        db.execute("""INSERT INTO billing_products
+            (id,plan_code,currency,billing_interval,provider_product_id,amount_minor,recurring,created_at)
+            VALUES('product-row','professional','USD','month','prod_pro_usd',5900,1,'2026-12-02T00:00:00Z')""")
+    event = {
+        "id": "evt_sub_test",
+        "type": "customer.subscription.created",
+        "created_at": "2026-12-02T12:00:00Z",
+        "data": {
+            "subscription_id": "sub_test",
+            "product_id": "prod_pro_usd",
+            "status": "active",
+            "currency": "USD",
+            "amount": "59.00",
+            "billing_cycle": {"interval": "month", "frequency": 1},
+            "current_period_start": "2026-12-02T12:00:00Z",
+            "current_period_end": "2027-01-02T12:00:00Z",
+            "cancel_at_period_end": False,
+            "customer": {"customer_id": "cust_usd_test"},
+            "metadata": {"tenant_id": "tenant-a", "plan_code": "professional", "billing_interval": "month"},
+        },
+    }
+    billing.process_bachs_event(event)
+    with connect_master() as db:
+        sub = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id='tenant-a'").fetchone()
+    assert sub["status"] == "active"
+    assert sub["provider_subscription_id"] == "sub_test"
+    assert sub["provider_customer_id"] == "cust_usd_test"
+
+
+def test_ngn_one_off_subscription_expires_after_paid_period(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    billing.get_subscription_for_tenant("tenant-a")
+    with connect_master() as db:
+        db.execute("""UPDATE billing_subscriptions SET status='active',provider='bachs',
+            provider_subscription_id=NULL,current_period_end='2026-12-01T00:00:00Z'
+            WHERE tenant_id='tenant-a'""")
+    subscription = billing.get_subscription_for_tenant("tenant-a")
+    assert subscription["status"] == "expired"
