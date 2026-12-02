@@ -564,8 +564,10 @@ def create_checkout(payload: CheckoutRequest, request: Request):
     cutoff = _iso(_now() - timedelta(minutes=30))
     with connect_master() as db:
         pending = db.execute("""SELECT checkout_id,checkout_url,currency,recurring FROM billing_checkouts
-            WHERE tenant_id=? AND status='open' AND created_at>=? AND checkout_url IS NOT NULL
-            ORDER BY created_at DESC LIMIT 1""", (tenant_id,cutoff)).fetchone()
+            WHERE tenant_id=? AND plan_code=? AND currency=? AND billing_interval=?
+            AND status='open' AND created_at>=? AND checkout_url IS NOT NULL
+            ORDER BY created_at DESC LIMIT 1""",
+            (tenant_id,payload.plan_code,payload.currency,payload.interval,cutoff)).fetchone()
     if pending:
         return {"checkout_url": pending["checkout_url"], "checkout_id": pending["checkout_id"],
                 "currency": pending["currency"], "billing_interval": "month",
