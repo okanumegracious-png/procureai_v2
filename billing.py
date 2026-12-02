@@ -141,6 +141,7 @@ def init_billing_store() -> None:
             amount_minor INTEGER NOT NULL,
             recurring INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'open',
+            checkout_url TEXT,
             created_at TEXT NOT NULL,
             expires_at TEXT
         );
@@ -560,6 +561,15 @@ def create_checkout(payload: CheckoutRequest, request: Request):
     subscription = get_subscription_for_tenant(tenant_id, _currency_for_current_workspace())
     if subscription["status"] == "active":
         raise HTTPException(status_code=409, detail="This workspace already has an active subscription. Cancel or wait for the current period to end before starting another plan.")
+    cutoff = _iso(_now() - timedelta(minutes=30))
+    with connect_master() as db:
+        pending = db.execute("""SELECT checkout_id,checkout_url,currency,recurring FROM billing_checkouts
+            WHERE tenant_id=? AND status='open' AND created_at>=? AND checkout_url IS NOT NULL
+            ORDER BY created_at DESC LIMIT 1""", (tenant_id,cutoff)).fetchone()
+    if pending:
+        return {"checkout_url": pending["checkout_url"], "checkout_id": pending["checkout_id"],
+                "currency": pending["currency"], "billing_interval": "month",
+                "recurring": bool(pending["recurring"]), "provider": "bachs_sandbox"}
     product_id, amount_minor, recurring = _ensure_bachs_product(payload.plan_code, payload.currency, payload.interval)
     checkout_payload: dict[str, Any] = {
         "product_cart": [{"product_id": product_id, "quantity": 1}],
@@ -583,10 +593,10 @@ def create_checkout(payload: CheckoutRequest, request: Request):
         raise HTTPException(status_code=502, detail="Bachs did not return a valid hosted checkout session.")
     with connect_master() as db:
         db.execute("""INSERT INTO billing_checkouts
-            (checkout_id,tenant_id,plan_code,currency,billing_interval,product_id,amount_minor,recurring,status,created_at,expires_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (checkout_id,tenant_id,plan_code,currency,billing_interval,product_id,amount_minor,recurring,status,checkout_url,created_at,expires_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (checkout_id,tenant_id,payload.plan_code,payload.currency,payload.interval,product_id,
-             amount_minor,int(recurring),str(checkout.get("status") or "open"),_iso(_now()),checkout.get("expires_at")))
+             amount_minor,int(recurring),str(checkout.get("status") or "open"),checkout_url,_iso(_now()),checkout.get("expires_at")))
     return {"checkout_url": checkout_url, "checkout_id": checkout_id, "currency": payload.currency,
             "billing_interval": payload.interval, "recurring": recurring, "provider": "bachs_sandbox"}
 
@@ -629,6 +639,11 @@ def request_cancellation(request: Request):
         with connect_master() as db:
             db.execute("UPDATE billing_subscriptions SET cancel_at_period_end=?,updated_at=? WHERE tenant_id=?",
                        (int(bool(response.get("cancel_at_period_end", True))),now,tenant_id))
+    elif row["status"] == "active" and row["provider"] == "bachs" and not row["provider_subscription_id"]:
+        # NGN is a one-off payment: stop renewal by marking the paid-through date,
+        # but preserve access until the 30-day period expires.
+        with connect_master() as db:
+            db.execute("UPDATE billing_subscriptions SET cancel_at_period_end=1,updated_at=? WHERE tenant_id=?", (now, tenant_id))
     elif row["status"] == "active":
         with connect_master() as db:
             db.execute("UPDATE billing_subscriptions SET status='canceled',cancel_at_period_end=0,updated_at=? WHERE tenant_id=?", (now, tenant_id))
