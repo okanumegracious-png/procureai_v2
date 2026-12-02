@@ -278,6 +278,14 @@ def release_invoice_credit(tenant_id: str, at: datetime | None = None) -> None:
             WHERE tenant_id=? AND period_start=? AND invoices_processed>0""", (_iso(now), tenant_id, start))
 
 
+def _bachs_checkout_ready() -> bool:
+    api_key = os.getenv("BACHS_API_KEY", "").strip()
+    base_url = os.getenv("BACHS_API_URL", "https://sandbox-api.bachs.io").strip().rstrip("/")
+    webhook_secret = os.getenv("BACHS_WEBHOOK_SECRET", "").strip()
+    return bool(BACHS_CHECKOUT_ENABLED and api_key.startswith("sk_sandbox_")
+                and base_url == "https://sandbox-api.bachs.io" and webhook_secret)
+
+
 def _bachs_config() -> tuple[str, str]:
     api_key = os.getenv("BACHS_API_KEY", "").strip()
     base_url = os.getenv("BACHS_API_URL", "https://sandbox-api.bachs.io").strip().rstrip("/")
@@ -514,7 +522,7 @@ class CheckoutRequest(BaseModel):
 @router.get("/plans")
 def list_plans():
     return {"plans": [{"code": code, **plan} for code, plan in PLANS.items()],
-            "trial_days": TRIAL_DAYS, "checkout_enabled": BACHS_CHECKOUT_ENABLED}
+            "trial_days": TRIAL_DAYS, "checkout_enabled": _bachs_checkout_ready()}
 
 
 @router.get("/subscription")
@@ -549,8 +557,8 @@ def billing_history(request: Request):
 @router.post("/checkout")
 def create_checkout(payload: CheckoutRequest, request: Request):
     tenant_id = _tenant_id(request)
-    if not BACHS_CHECKOUT_ENABLED:
-        raise HTTPException(status_code=503, detail="Bachs sandbox checkout is disabled. Enable it after adding the sandbox key and webhook secret.")
+    if not _bachs_checkout_ready():
+        raise HTTPException(status_code=503, detail="Bachs sandbox checkout is disabled or incomplete. Configure the sandbox key, webhook secret and enable the sandbox flag.")
     if payload.interval != "month":
         raise HTTPException(status_code=422, detail="Annual checkout is not configured yet. Monthly billing is available while annual prices are confirmed.")
     if payload.plan_code == "enterprise":
