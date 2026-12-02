@@ -47,6 +47,8 @@ from procureai_store import (
     init_store, reset_database_path, set_database_path,
 )
 from agentic.intake import IntakeAgent, SQLiteRequestStore
+from billing import (router as billing_router, init_billing_store, create_trial_in_transaction,
+                    consume_invoice_credit, release_invoice_credit)
 
 API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -56,6 +58,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="ProcureAI Unified API", version="3.0.0")
 app.include_router(supplier_portal_router)
+app.include_router(billing_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
 VERCEL_ORIGIN_RE = r"https://[a-z0-9-]+\.vercel\.app"
 SESSION_COOKIE = "procureai_session"
@@ -716,7 +719,10 @@ def _origin_allowed(origin: str | None) -> bool:
 async def require_browser_session(request: Request, call_next):
     path = request.url.path
     public_auth = {
-        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify"
+        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify",
+        # Provider webhooks authenticate with their own signed raw-body secret,
+        # not a browser session or CSRF cookie.
+        "/api/billing/webhooks/bachs",
     }
     tenant_context = None
     public_supplier_portal = path.startswith("/supplier-portal/") or path.startswith("/api/supplier-portal/")
@@ -788,6 +794,7 @@ def startup():
     dashboard_module.init_db()
     init_store()
     _init_auth_store()
+    init_billing_store()
     if os.getenv("PROCUREAI_AUTO_BACKUP", "true").strip().lower() in ("1", "true", "yes", "on"):
         app.state.database_backup_task = asyncio.create_task(_scheduled_database_backups())
     with connect() as db:
@@ -1347,6 +1354,9 @@ def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Respo
             if purpose == "register":
                 db.execute("INSERT INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at) VALUES(?,?,?,'active',?)",
                     (tenant_id,profile["company_name"],str(database_path),_now()))
+                # Create the 14-day trial in the same master-DB transaction as the
+                # tenant and first admin user. Registration cannot commit partially.
+                create_trial_in_transaction(db, tenant_id, profile.get("currency", "NGN"))
                 db.execute("INSERT INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at) VALUES(?,?,?,'admin',?)",
                     (tenant_id,email,pending.get("full_name",""),_now()))
             user = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
@@ -2544,35 +2554,51 @@ def dashboard_invoices():
 @app.post("/api/orders/{order_id}/invoice", status_code=201)
 def dashboard_create_invoice(order_id: int, request: Request):
     now = datetime.utcnow().isoformat()
-    with dashboard_module.connect() as db:
-        _ensure_invoice_table(db)
-        order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
-        if not order:
-            raise HTTPException(status_code=404, detail="Purchase order not found")
-        if order["status"] != "Approved":
-            raise HTTPException(status_code=409, detail="An invoice can only be generated from an approved purchase order.")
-        existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
-        if existing:
-            raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
-        count = db.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]
-        issue_date = date.today()
-        due_date = issue_date + timedelta(days=max(0, int(order["payment_days"] or 0)))
-        invoice_number = f"INV-{datetime.utcnow():%y%m%d}-{count+1:03d}"
-        cur = db.execute("""INSERT INTO invoices
-            (order_id,invoice_number,issue_date,due_date,status,created_by,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?)""",
-            (order_id,invoice_number,issue_date.isoformat(),due_date.isoformat(),"Unpaid",
-             getattr(request.state,"auth_user",""),now,now))
-        invoice_id = cur.lastrowid
-        db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
-            entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
-            details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
-        db.execute("""INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at)
-            VALUES(?,?,?,?,?,?)""",
-            (getattr(request.state,"auth_user",""),"create","invoice",str(invoice_id),
-             json.dumps({"invoice_number":invoice_number,"order_code":order["code"],"total":None}),now))
-    return {"success":True,"invoice_id":invoice_id,"invoice_number":invoice_number,"status":"Unpaid"}
+    tenant_id = str(getattr(request.state, "auth_tenant_id", "") or "")
+    if not tenant_id:
+        raise HTTPException(status_code=401, detail="Authenticated workspace required")
+    credit_consumed = False
+    try:
+        with dashboard_module.connect() as db:
+            _ensure_invoice_table(db)
+            order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
+            if not order:
+                raise HTTPException(status_code=404, detail="Purchase order not found")
+            if order["status"] != "Approved":
+                raise HTTPException(status_code=409, detail="An invoice can only be generated from an approved purchase order.")
+            existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+            # The current AP record-creation action is the quota boundary. Reserve
+            # before writing; compensate if the tenant DB transaction fails.
+            try:
+                consume_invoice_credit(tenant_id)
+                credit_consumed = True
+            except ValueError as exc:
+                raise HTTPException(status_code=402, detail=str(exc))
+            count = db.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]
+            issue_date = date.today()
+            due_date = issue_date + timedelta(days=max(0, int(order["payment_days"] or 0)))
+            invoice_number = f"INV-{datetime.utcnow():%y%m%d}-{count+1:03d}"
+            cur = db.execute("""INSERT INTO invoices
+                (order_id,invoice_number,issue_date,due_date,status,created_by,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (order_id,invoice_number,issue_date.isoformat(),due_date.isoformat(),"Unpaid",
+                 getattr(request.state,"auth_user",""),now,now))
+            invoice_id = cur.lastrowid
+            db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
+                entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
+            db.execute("""INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at)
+                VALUES(?,?,?,?,?,?)""",
+                (getattr(request.state,"auth_user",""),"create","invoice",str(invoice_id),
+                 json.dumps({"invoice_number":invoice_number,"order_code":order["code"],"total":None}),now))
+        return {"success":True,"invoice_id":invoice_id,"invoice_number":invoice_number,"status":"Unpaid"}
+    except Exception:
+        if credit_consumed:
+            release_invoice_credit(tenant_id)
+        raise
 
 @app.get("/api/invoices/{invoice_id}")
 def dashboard_invoice_detail(invoice_id: int):
@@ -3297,6 +3323,11 @@ def get_dashboard_analysis(request_id: int):
 @app.get("/")
 def index():
     return FileResponse(BASE_DIR / "static" / "index.html")
+
+
+@app.get("/billing")
+def billing_page():
+    return FileResponse(BASE_DIR / "static" / "billing.html")
 
 
 @app.get("/manifest.webmanifest")

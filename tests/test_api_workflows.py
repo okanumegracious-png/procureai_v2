@@ -1,5 +1,8 @@
 import base64
 import hashlib
+import hmac
+import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -388,3 +391,22 @@ def test_archived_project_can_be_unarchived_and_history_is_retained(authenticate
     restored_again = client.post(f"/api/projects/{project_id}/unarchive")
     assert restored_again.status_code == 200, restored_again.text
     assert restored_again.json()["project"]["status"] == "active"
+
+
+def test_bachs_signed_webhook_is_public_without_browser_session(tmp_path, monkeypatch):
+    database = tmp_path / "bachs-webhook-test.db"
+    monkeypatch.setenv("PROCUREAI_DB_PATH", str(database))
+    monkeypatch.setenv("PROCUREAI_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("PROCUREAI_AUTO_BACKUP", "false")
+    monkeypatch.setenv("BACHS_WEBHOOK_SECRET", "whsec_test_secret")
+    monkeypatch.setattr(dashboard_module, "DB", database)
+    monkeypatch.setattr(shared_store, "DB_PATH", database)
+    monkeypatch.setattr(procureai_main.intake_store, "path", str(database))
+    stamp = int(time.time())
+    raw = json.dumps({"id":"evt_public_webhook_test","type":"test.ping","created_at":"2026-12-02T12:00:00Z","data":{}}, separators=(",", ":")).encode()
+    digest = hmac.new(b"whsec_test_secret", str(stamp).encode() + b"." + raw, hashlib.sha256).hexdigest()
+    with TestClient(procureai_main.app, base_url="https://testserver") as client:
+        response = client.post("/api/billing/webhooks/bachs", content=raw,
+            headers={"X-Bachs-Signature-V2": f"t={stamp},v1={digest}"})
+    assert response.status_code == 200, response.text
+    assert response.json()["received"] is True
