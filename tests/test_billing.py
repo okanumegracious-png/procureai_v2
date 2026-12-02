@@ -58,3 +58,33 @@ def test_billing_schema_initialisation_is_idempotent(tmp_path, monkeypatch):
     with connect_master() as db:
         tables = {row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"billing_subscriptions", "billing_payments", "billing_events", "billing_usage"} <= tables
+
+
+
+def test_registration_trial_helper_uses_existing_transaction_and_is_idempotent(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    with connect_master() as db:
+        trial = billing.create_trial_in_transaction(db, "tenant-a", "USD")
+        assert trial["status"] == "trialing"
+        assert trial["plan_code"] == "professional"
+        assert trial["currency"] == "USD"
+        first_id = trial["id"]
+        # A repeat call must not restart the clock or replace the subscription.
+        repeated = billing.create_trial_in_transaction(db, "tenant-a", "NGN")
+        assert repeated["id"] == first_id
+        assert repeated["currency"] == "USD"
+    with connect_master() as db:
+        stored = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id='tenant-a'").fetchone()
+    assert stored["id"] == first_id
+
+
+def test_invoice_credit_can_be_compensated_after_failed_invoice_write(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    billing.get_subscription_for_tenant("tenant-a")
+    at = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    consumed = billing.consume_invoice_credit("tenant-a", at)
+    assert consumed["invoices_processed"] == 1
+    billing.release_invoice_credit("tenant-a", at)
+    with connect_master() as db:
+        usage = db.execute("SELECT invoices_processed FROM billing_usage WHERE tenant_id='tenant-a'").fetchone()
+    assert usage["invoices_processed"] == 0
