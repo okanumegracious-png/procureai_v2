@@ -7,8 +7,15 @@ Bachs adapter is configured.
 from __future__ import annotations
 
 import os
+import json
 import sqlite3
 import uuid
+import hashlib
+import hmac
+import time
+import urllib.request
+import urllib.error
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -112,6 +119,30 @@ def init_billing_store() -> None:
             invoices_processed INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL,
             UNIQUE(tenant_id, period_start)
+        );
+        CREATE TABLE IF NOT EXISTS billing_products (
+            id TEXT PRIMARY KEY,
+            plan_code TEXT NOT NULL,
+            currency TEXT NOT NULL,
+            billing_interval TEXT NOT NULL,
+            provider_product_id TEXT NOT NULL UNIQUE,
+            amount_minor INTEGER NOT NULL,
+            recurring INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            UNIQUE(plan_code,currency,billing_interval)
+        );
+        CREATE TABLE IF NOT EXISTS billing_checkouts (
+            checkout_id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            plan_code TEXT NOT NULL,
+            currency TEXT NOT NULL,
+            billing_interval TEXT NOT NULL,
+            product_id TEXT NOT NULL,
+            amount_minor INTEGER NOT NULL,
+            recurring INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            expires_at TEXT
         );
         """)
         db.execute("CREATE INDEX IF NOT EXISTS idx_billing_usage_tenant ON billing_usage(tenant_id, period_start)")
@@ -241,6 +272,199 @@ def release_invoice_credit(tenant_id: str, at: datetime | None = None) -> None:
             WHERE tenant_id=? AND period_start=? AND invoices_processed>0""", (_iso(now), tenant_id, start))
 
 
+def _bachs_config() -> tuple[str, str]:
+    api_key = os.getenv("BACHS_API_KEY", "").strip()
+    base_url = os.getenv("BACHS_API_URL", "https://sandbox-api.bachs.io").strip().rstrip("/")
+    # This first implementation is intentionally sandbox-only. A live key cannot
+    # accidentally be sent to the sandbox, or a sandbox key to production.
+    if not api_key or not api_key.startswith("sk_sandbox_"):
+        raise HTTPException(status_code=503, detail="Add a Bachs sandbox secret key to the server environment before enabling checkout.")
+    if base_url != "https://sandbox-api.bachs.io":
+        raise HTTPException(status_code=503, detail="Bachs integration is locked to the official sandbox API URL.")
+    return api_key, base_url
+
+
+def _bachs_request(method: str, path: str, payload: dict[str, Any] | None = None,
+                   idempotency_key: str | None = None) -> dict[str, Any]:
+    api_key, base_url = _bachs_config()
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    req = urllib.request.Request(base_url + path, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as response:
+            raw = response.read().decode("utf-8")
+        return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8", "replace")).get("detail", "")
+        except Exception:
+            detail = ""
+        raise HTTPException(status_code=502, detail=f"Bachs sandbox request failed (HTTP {exc.code}). {str(detail)[:180]}")
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise HTTPException(status_code=502, detail="Could not reach the Bachs sandbox. Check server connectivity and try again.")
+    except (ValueError, json.JSONDecodeError):
+        raise HTTPException(status_code=502, detail="Bachs sandbox returned an unreadable response.")
+
+
+def _bachs_object(payload: dict[str, Any]) -> dict[str, Any]:
+    data = payload.get("data")
+    return data if isinstance(data, dict) else payload
+
+
+def _money_string(amount_minor: int) -> str:
+    return f"{(Decimal(int(amount_minor)) / Decimal(100)):.2f}"
+
+
+def _ensure_bachs_product(plan_code: str, currency: str, interval: str) -> tuple[str, int, bool]:
+    plan = PLANS.get(plan_code)
+    price = plan.get("prices", {}).get(currency) if plan else None
+    if not price:
+        raise HTTPException(status_code=400, detail="This plan is not available in the selected currency.")
+    amount_minor = int(price["amount_minor"])
+    recurring = currency == "USD"
+    if currency not in {"NGN", "USD"} or interval != "month":
+        raise HTTPException(status_code=422, detail="Only monthly NGN one-off and USD recurring checkout are currently supported.")
+    with connect_master() as db:
+        row = db.execute("""SELECT provider_product_id,amount_minor,recurring FROM billing_products
+            WHERE plan_code=? AND currency=? AND billing_interval=?""", (plan_code,currency,interval)).fetchone()
+        if row:
+            if int(row["amount_minor"]) != amount_minor or bool(row["recurring"]) != recurring:
+                raise HTTPException(status_code=409, detail="The saved Bachs product price differs from the current plan catalogue. Contact ProcureAI before checkout.")
+            return row["provider_product_id"], amount_minor, recurring
+    product_payload: dict[str, Any] = {
+        "name": f"ProcureAI {plan['name']} monthly",
+        "description": plan["description"],
+        "price": {"price_type": "fixed", "currency": currency, "amount": _money_string(amount_minor)},
+        "metadata": {"procureai_plan": plan_code, "billing_currency": currency, "billing_interval": interval},
+    }
+    if recurring:
+        product_payload["billing_cycle"] = {"interval": "month", "frequency": 1}
+    response = _bachs_object(_bachs_request(
+        "POST", "/v1/products", product_payload,
+        idempotency_key=f"procureai-product-{plan_code}-{currency.lower()}-{interval}-v1",
+    ))
+    product_id = response.get("id") or response.get("product_id")
+    if not product_id:
+        raise HTTPException(status_code=502, detail="Bachs created no product ID. Check the sandbox request log.")
+    with connect_master() as db:
+        db.execute("""INSERT OR IGNORE INTO billing_products
+            (id,plan_code,currency,billing_interval,provider_product_id,amount_minor,recurring,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (str(uuid.uuid4()),plan_code,currency,interval,product_id,amount_minor,int(recurring),_iso(_now())))
+        saved = db.execute("""SELECT provider_product_id,amount_minor,recurring FROM billing_products
+            WHERE plan_code=? AND currency=? AND billing_interval=?""", (plan_code,currency,interval)).fetchone()
+    return saved["provider_product_id"], int(saved["amount_minor"]), bool(saved["recurring"])
+
+
+def verify_bachs_signature(raw_body: bytes, signature_v2: str, secret: str,
+                            tolerance_seconds: int = 300) -> bool:
+    """Verify Bachs X-Bachs-Signature-V2 against the unmodified request bytes."""
+    if not signature_v2 or not secret:
+        return False
+    timestamp = None
+    signatures = []
+    for part in signature_v2.split(","):
+        if "=" not in part:
+            continue
+        key, value = part.strip().split("=", 1)
+        if key == "t":
+            timestamp = value
+        elif key == "v1":
+            signatures.append(value)
+    try:
+        stamp = int(timestamp or "")
+    except ValueError:
+        return False
+    if abs(time.time() - stamp) > tolerance_seconds or not signatures:
+        return False
+    message = str(stamp).encode("ascii") + b"." + raw_body
+    expected = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return any(hmac.compare_digest(expected, candidate) for candidate in signatures)
+
+
+def _minor_units(value: Any) -> int | None:
+    try:
+        amount = Decimal(str(value))
+        minor = amount * 100
+        if not amount.is_finite() or minor != minor.to_integral_value():
+            return None
+        return int(minor)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def process_bachs_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Idempotently apply verified Bachs sandbox events to tenant billing state."""
+    event_id = str(event.get("id") or "")
+    event_type = str(event.get("type") or "")
+    event_created = str(event.get("created_at") or _iso(_now()))
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    if not event_id or not event_type:
+        raise ValueError("Bachs event is missing its ID or type")
+    payload_hash = hashlib.sha256(json.dumps(event, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    now = _iso(_now())
+    with connect_master() as db:
+        db.execute("BEGIN IMMEDIATE")
+        inserted = db.execute("""INSERT OR IGNORE INTO billing_events
+            (provider_event_id,provider,tenant_id,event_type,payload_hash,created_at)
+            VALUES(?,'bachs',NULL,?,?,?)""", (event_id,event_type,payload_hash,now))
+        if inserted.rowcount != 1:
+            return {"received": True, "duplicate": True}
+        if event_type == "collection.succeeded":
+            checkout_id = str(data.get("checkout_id") or "")
+            checkout = db.execute("SELECT * FROM billing_checkouts WHERE checkout_id=?", (checkout_id,)).fetchone()
+            if checkout and not checkout["recurring"] and data.get("status") == "SUCCEEDED":
+                amount_minor = _minor_units(data.get("amount"))
+                currency = str(data.get("currency") or "").upper()
+                cart = data.get("product_cart") if isinstance(data.get("product_cart"), list) else []
+                product_ids = {str(item.get("product_id")) for item in cart if isinstance(item, dict)}
+                if (amount_minor == int(checkout["amount_minor"]) and currency == checkout["currency"]
+                        and checkout["product_id"] in product_ids):
+                    period_start = _now()
+                    period_end = period_start + timedelta(days=30)
+                    db.execute("""UPDATE billing_subscriptions SET plan_code=?,status='active',currency=?,
+                        billing_interval=?,provider='bachs',provider_customer_id=?,provider_subscription_id=NULL,
+                        current_period_start=?,current_period_end=?,cancel_at_period_end=0,updated_at=?
+                        WHERE tenant_id=?""",
+                        (checkout["plan_code"],currency,checkout["billing_interval"],
+                         (data.get("customer") or {}).get("id") if isinstance(data.get("customer"),dict) else None,
+                         _iso(period_start),_iso(period_end),event_created,checkout["tenant_id"]))
+                    db.execute("UPDATE billing_checkouts SET status='paid' WHERE checkout_id=?", (checkout_id,))
+                    payment_id = str(data.get("charge_id") or event_id)
+                    db.execute("""INSERT OR IGNORE INTO billing_payments
+                        (id,tenant_id,subscription_id,provider,provider_payment_id,amount_minor,currency,status,description,created_at)
+                        VALUES(?,?,NULL,'bachs',?,?,?,'succeeded',?,?)""",
+                        (str(uuid.uuid4()),checkout["tenant_id"],payment_id,amount_minor,currency,
+                         f"ProcureAI {checkout['plan_code']} monthly plan",event_created))
+        elif event_type in {"customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"}:
+            metadata = data.get("metadata") if isinstance(data.get("metadata"),dict) else {}
+            tenant_id = str(metadata.get("tenant_id") or "")
+            plan_code = str(metadata.get("plan_code") or "")
+            interval = str(metadata.get("billing_interval") or "month")
+            product_id = str(data.get("product_id") or "")
+            product = db.execute("SELECT * FROM billing_products WHERE provider_product_id=?", (product_id,)).fetchone()
+            if tenant_id and plan_code in PLANS and product and product["plan_code"] == plan_code:
+                current = db.execute("SELECT updated_at FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+                if current and (not current["updated_at"] or current["updated_at"] <= event_created):
+                    status = "canceled" if event_type == "customer.subscription.deleted" else str(data.get("status") or "active")
+                    if status not in {"trialing","active","past_due","unpaid","canceled","paused"}:
+                        status = "unpaid"
+                    customer = data.get("customer") if isinstance(data.get("customer"),dict) else {}
+                    db.execute("""UPDATE billing_subscriptions SET plan_code=?,status=?,currency=?,
+                        billing_interval=?,provider='bachs',provider_customer_id=?,provider_subscription_id=?,
+                        current_period_start=?,current_period_end=?,cancel_at_period_end=?,updated_at=?
+                        WHERE tenant_id=?""",
+                        (plan_code,status,str(data.get("currency") or product["currency"]),interval,
+                         customer.get("customer_id") or customer.get("id"),data.get("subscription_id"),
+                         data.get("current_period_start"),data.get("current_period_end"),
+                         int(bool(data.get("cancel_at_period_end"))),event_created,tenant_id))
+        db.execute("UPDATE billing_events SET processed_at=?,tenant_id=? WHERE provider_event_id=?",
+                   (now, str(data.get("metadata",{}).get("tenant_id") or "") or None, event_id))
+    return {"received": True, "duplicate": False}
+
+
 class CheckoutRequest(BaseModel):
     plan_code: str = Field(pattern=r"^(starter|professional|accounting_firm|enterprise)$")
     currency: str = Field(default="NGN", pattern=r"^(NGN|USD)$")
@@ -283,10 +507,69 @@ def billing_history(request: Request):
 
 @router.post("/checkout")
 def create_checkout(payload: CheckoutRequest, request: Request):
-    _tenant_id(request)
+    tenant_id = _tenant_id(request)
     if not BACHS_CHECKOUT_ENABLED:
-        raise HTTPException(status_code=503, detail="Online checkout is not enabled yet. Contact ProcureAI to arrange a subscription.")
-    raise HTTPException(status_code=501, detail="Bachs checkout adapter is not configured. No payment has been initiated.")
+        raise HTTPException(status_code=503, detail="Bachs sandbox checkout is disabled. Enable it after adding the sandbox key and webhook secret.")
+    if payload.interval != "month":
+        raise HTTPException(status_code=422, detail="Annual checkout is not configured yet. Monthly billing is available while annual prices are confirmed.")
+    if payload.plan_code == "enterprise":
+        raise HTTPException(status_code=400, detail="Enterprise pricing is arranged directly with ProcureAI.")
+    email = str(getattr(request.state, "auth_user", "") or "").strip()
+    if "@" not in email:
+        raise HTTPException(status_code=400, detail="A valid workspace email is required for Bachs checkout. Sign in with the organisation email address.")
+    subscription = get_subscription_for_tenant(tenant_id, _currency_for_current_workspace())
+    if subscription["status"] == "active" and subscription["currency"] == payload.currency:
+        raise HTTPException(status_code=409, detail="This workspace already has an active subscription in this currency.")
+    product_id, amount_minor, recurring = _ensure_bachs_product(payload.plan_code, payload.currency, payload.interval)
+    checkout_payload: dict[str, Any] = {
+        "product_cart": [{"product_id": product_id, "quantity": 1}],
+        "customer": {"email": email},
+        "billing_currency": payload.currency,
+        "metadata": {"tenant_id": tenant_id, "plan_code": payload.plan_code, "billing_interval": payload.interval},
+    }
+    success_url = os.getenv("BACHS_SUCCESS_URL", "").strip()
+    cancel_url = os.getenv("BACHS_CANCEL_URL", "").strip()
+    if success_url:
+        checkout_payload["success_url"] = success_url
+    if cancel_url:
+        checkout_payload["cancel_url"] = cancel_url
+    checkout = _bachs_object(_bachs_request(
+        "POST", "/v1/checkout-sessions", checkout_payload,
+        idempotency_key=f"procureai-checkout-{tenant_id}-{uuid.uuid4().hex}",
+    ))
+    checkout_id = str(checkout.get("checkout_id") or checkout.get("id") or "")
+    checkout_url = str(checkout.get("checkout_url") or "")
+    if not checkout_id or not checkout_url.startswith("https://"):
+        raise HTTPException(status_code=502, detail="Bachs did not return a valid hosted checkout session.")
+    with connect_master() as db:
+        db.execute("""INSERT INTO billing_checkouts
+            (checkout_id,tenant_id,plan_code,currency,billing_interval,product_id,amount_minor,recurring,status,created_at,expires_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (checkout_id,tenant_id,payload.plan_code,payload.currency,payload.interval,product_id,
+             amount_minor,int(recurring),str(checkout.get("status") or "open"),_iso(_now()),checkout.get("expires_at")))
+    return {"checkout_url": checkout_url, "checkout_id": checkout_id, "currency": payload.currency,
+            "billing_interval": payload.interval, "recurring": recurring, "provider": "bachs_sandbox"}
+
+
+@router.post("/webhooks/bachs")
+async def bachs_webhook(request: Request):
+    secret = os.getenv("BACHS_WEBHOOK_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Bachs webhook signing secret is not configured.")
+    raw_body = await request.body()
+    signature = request.headers.get("X-Bachs-Signature-V2", "")
+    if not verify_bachs_signature(raw_body, signature, secret):
+        raise HTTPException(status_code=400, detail="Invalid Bachs webhook signature.")
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+        if not isinstance(event, dict):
+            raise ValueError("Event must be an object")
+        return process_bachs_event(event)
+    except (ValueError, UnicodeDecodeError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid Bachs event payload: {str(exc)[:120]}")
+    except Exception:
+        # A 5xx makes Bachs retry transient database or processing failures.
+        raise HTTPException(status_code=500, detail="Bachs event could not be saved. The provider should retry.")
 
 
 @router.post("/cancel")
@@ -294,13 +577,21 @@ def request_cancellation(request: Request):
     tenant_id = _tenant_id(request)
     now = _iso(_now())
     with connect_master() as db:
-        row = db.execute("SELECT status FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="No subscription found")
-        if row["status"] == "trialing":
+        row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="No subscription found")
+    if row["status"] == "trialing":
+        with connect_master() as db:
             db.execute("UPDATE billing_subscriptions SET status='canceled',cancel_at_period_end=0,updated_at=? WHERE tenant_id=?", (now, tenant_id))
-        elif row["status"] == "active":
-            db.execute("UPDATE billing_subscriptions SET cancel_at_period_end=1,updated_at=? WHERE tenant_id=?", (now, tenant_id))
-        else:
-            raise HTTPException(status_code=409, detail="This subscription cannot be canceled in its current state")
+    elif row["status"] == "active" and row["provider"] == "bachs" and row["provider_subscription_id"]:
+        response = _bachs_object(_bachs_request("DELETE", f"/v1/subscriptions/{row['provider_subscription_id']}",
+            {"cancel_at_period_end": True, "reason": "Customer requested"}))
+        with connect_master() as db:
+            db.execute("UPDATE billing_subscriptions SET cancel_at_period_end=?,updated_at=? WHERE tenant_id=?",
+                       (int(bool(response.get("cancel_at_period_end", True))),now,tenant_id))
+    elif row["status"] == "active":
+        with connect_master() as db:
+            db.execute("UPDATE billing_subscriptions SET status='canceled',cancel_at_period_end=0,updated_at=? WHERE tenant_id=?", (now, tenant_id))
+    else:
+        raise HTTPException(status_code=409, detail="This subscription cannot be canceled in its current state")
     return {"success": True, "message": "Cancellation request recorded. Existing records remain available."}
