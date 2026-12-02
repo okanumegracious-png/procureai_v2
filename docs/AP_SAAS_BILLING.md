@@ -4,7 +4,7 @@
 
 This is the first billing foundation milestone. Subscription records and trial entitlements are stored in the existing ProcureAI master SQLite database and keyed to the existing `procureai_tenants.tenant_id`. The existing per-tenant operational databases remain unchanged.
 
-**No live Bachs integration is enabled.** Checkout is disabled by default. The checkout route returns a clear unavailable response until a verified provider adapter is implemented. There is no webhook route in this milestone because the exact current Bachs signature and event contract must be verified before accepting payment notifications.
+**Bachs integration is sandbox-only.** Checkout is disabled by default and the adapter rejects live keys and non-sandbox API URLs. No live payment credentials, production checkout, or production deployment is enabled.
 
 ## Product and initial plan catalogue
 
@@ -45,22 +45,46 @@ All endpoints below require the existing ProcureAI browser session. Mutating end
 - `GET /api/billing/subscription`: current organisation subscription; creates the 14-day trial if none exists.
 - `GET /api/billing/usage`: current calendar-month invoice usage and allowance.
 - `GET /api/billing/history`: latest 100 payment records for the authenticated organisation.
-- `POST /api/billing/checkout`: disabled by default; does not create a payment.
-- `POST /api/billing/cancel`: records a trial cancellation or schedules active subscription cancellation at period end.
+- `POST /api/billing/checkout`: creates a Bachs sandbox checkout session when sandbox configuration is enabled; monthly only.
+- `POST /api/billing/cancel`: cancels the local trial, requests Bachs period-end cancellation for recurring USD subscriptions, or ends an NGN one-off plan.
 
-## Bachs boundary
+## Bachs sandbox integration
 
-`BACHS_CHECKOUT_ENABLED` defaults to `false`. Setting it to true does not enable checkout by itself: the endpoint deliberately returns HTTP 501 until a verified adapter is implemented. Do not set this flag in production during this milestone.
+The current adapter follows the official Bachs API contract and deliberately supports sandbox only.
 
-Before implementing the adapter, verify from current official Bachs docs and the merchant account:
-1. Exact checkout/session creation API and SDK version.
-2. NGN recurring subscription availability for the merchant account.
-3. USD recurring subscription and trial support.
-4. Exact webhook event names, signature header, signature algorithm, raw-body requirements and retry behaviour.
-5. Refund/dispute events and reconciliation API.
-6. Settlement currency, fees and supported customer countries.
+- API base URL: `https://sandbox-api.bachs.io`.
+- API key must begin with `sk_sandbox_`; the adapter rejects `sk_live_` keys and any non-sandbox base URL.
+- Products are created lazily and idempotently from the ProcureAI plan catalogue.
+- Checkout uses `POST /v1/checkout-sessions`; the browser receives only the hosted `checkout_url`.
+- The tenant ID, plan code and interval are sent as signed checkout metadata. The browser never supplies a price.
+- Webhooks are received at `POST /api/billing/webhooks/bachs`.
+- Signature verification uses `X-Bachs-Signature-V2`, HMAC-SHA256 over `{timestamp}.{raw_body}`, a 300-second tolerance, and every `v1` signature during key rotation.
+- Event IDs are persisted for idempotency. The handler grants access from verified payment/subscription events, not the success redirect.
+- NGN monthly plans use one-off checkout and expire after 30 days. USD monthly plans use recurring USD card subscriptions. Annual checkout is intentionally disabled until annual plan prices are confirmed.
+- Scheduled cancellation is sent to Bachs for recurring subscriptions. NGN one-off plans end at their paid-through date.
 
-Do not invent endpoint names, event names or signature schemes. Never store card number or CVV. Do not activate paid entitlements from browser redirects. A future webhook handler must verify signatures over the raw body, be idempotent, validate provider object/customer/amount/currency against the expected tenant subscription, and durably record the event before acknowledging it.
+Bachs currently documents USD cards as the only recurring subscription rail. NGN card and bank transfer support one-off payments, not recurring subscriptions or card-on-file trials. ProcureAI's 14-day no-card trial therefore remains locally managed; it is not represented as a Bachs card-saving trial.
+
+### Server environment
+
+Set these in Railway Variables (never in source control or browser code):
+
+- `BACHS_CHECKOUT_ENABLED=true`
+- `BACHS_API_KEY=sk_sandbox_...`
+- `BACHS_API_URL=https://sandbox-api.bachs.io` (optional; this is the default and only accepted value)
+- `BACHS_WEBHOOK_SECRET=whsec_...`
+- `BACHS_SUCCESS_URL=https://your-public-app/billing` (optional)
+- `BACHS_CANCEL_URL=https://your-public-app/billing` (optional)
+
+The sandbox key needs Bachs scopes for product creation, checkout/payment creation and customer checkout. Create the sandbox webhook destination in Bachs Developer Portal → Webhooks and subscribe to:
+- `collection.succeeded` (NGN one-off plan payments)
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted` (USD recurring lifecycle)
+
+Set its generated signing secret as `BACHS_WEBHOOK_SECRET`. Register the deployed HTTPS URL `/api/billing/webhooks/bachs`; do not register a localhost or preview URL that cannot receive provider webhooks.
+
+Never store card number or CVV. Never activate paid access from the browser return URL. Keep sandbox and live keys/secrets separate. The adapter must receive a separate security review before any live mode is considered.
 
 ## Nigeria and international billing assumptions
 
@@ -71,7 +95,7 @@ Do not invent endpoint names, event names or signature schemes. Never store card
 
 ## Environment variables
 
-- `BACHS_CHECKOUT_ENABLED=false`: provider checkout remains disabled. No live credentials are read by this milestone.
+- `BACHS_CHECKOUT_ENABLED=false`: sandbox checkout remains disabled until explicitly enabled.
 - Future adapter variables should use server-side secret storage only, e.g. a sandbox secret key and a separate sandbox webhook secret. Never expose them to browser code or commit them to source control.
 
 ## Production activation checklist
