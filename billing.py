@@ -1,8 +1,8 @@
-"""ProcureAI AP SaaS billing foundation.
+"""ProcureAI AP SaaS billing and sandbox payment integration.
 
 Billing records live in the master database and are keyed by the existing
-ProcureAI tenant_id. Provider checkout remains disabled until a verified
-Bachs adapter is configured.
+ProcureAI tenant_id. Bachs checkout is sandbox-only until a separate live
+security review and explicit production approval.
 """
 from __future__ import annotations
 
