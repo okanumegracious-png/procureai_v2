@@ -47,6 +47,7 @@ from procureai_store import (
     init_store, reset_database_path, set_database_path,
 )
 from agentic.intake import IntakeAgent, SQLiteRequestStore
+from billing import router as billing_router, init_billing_store
 
 API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -56,6 +57,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="ProcureAI Unified API", version="3.0.0")
 app.include_router(supplier_portal_router)
+app.include_router(billing_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
 VERCEL_ORIGIN_RE = r"https://[a-z0-9-]+\.vercel\.app"
 SESSION_COOKIE = "procureai_session"
@@ -788,6 +790,7 @@ def startup():
     dashboard_module.init_db()
     init_store()
     _init_auth_store()
+    init_billing_store()
     if os.getenv("PROCUREAI_AUTO_BACKUP", "true").strip().lower() in ("1", "true", "yes", "on"):
         app.state.database_backup_task = asyncio.create_task(_scheduled_database_backups())
     with connect() as db:
@@ -3297,6 +3300,11 @@ def get_dashboard_analysis(request_id: int):
 @app.get("/")
 def index():
     return FileResponse(BASE_DIR / "static" / "index.html")
+
+
+@app.get("/billing")
+def billing_page():
+    return FileResponse(BASE_DIR / "static" / "billing.html")
 
 
 @app.get("/manifest.webmanifest")
