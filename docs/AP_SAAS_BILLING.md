@@ -21,19 +21,20 @@ Prices are initial product assumptions and must be confirmed before public sale.
 
 ## Trial rules
 
-- A workspace receives a 14-day Professional trial when it first opens the authenticated billing page or requests its subscription.
+- A newly registered workspace receives a 14-day Professional trial in the same master-database transaction that creates its tenant and first administrator.
 - Trial state is stored in UTC.
 - Expired trials transition to `expired` when subscription state is next read.
 - A canceled trial is not automatically restarted.
 - Existing business data is retained if a subscription expires.
-- Trial creation is lazy in this milestone. A later registration/onboarding integration should create the trial at organisation registration instead.
+- Existing workspaces without a subscription retain a one-time lazy trial fallback when they first request subscription state; this does not restart an existing or canceled trial.
 
 ## Architecture
 
 - `billing.py` owns the plan catalogue, master-database schema, subscription/trial helpers, usage-credit helper and authenticated billing API.
 - Billing data lives in the existing master database, not in each tenant's operational database. This lets the platform associate subscription state with the existing tenant registry.
 - The request middleware already authenticates browser sessions and selects the tenant database. Billing API handlers use the authenticated `request.state.auth_tenant_id` and master DB for billing records.
-- The `consume_invoice_credit(tenant_id)` helper is atomic and enforces the configured monthly allowance. It is not yet wired into every invoice intake path; that integration is a subsequent milestone.
+- `consume_invoice_credit(tenant_id)` reserves one monthly credit atomically in the master database. The current approved-PO invoice creation endpoint (`POST /api/orders/{order_id}/invoice`) consumes one credit and compensates the reservation if the operational database write fails.
+- The repository currently has no supplier invoice upload/OCR intake endpoint. When that dedicated AP ingestion flow is added, it must use the same quota helper at its accepted-processing boundary; the PO invoice record is not an OCR/extraction event.
 - `/billing` is the customer billing page. It uses the authenticated billing API and displays plan, trial, usage and payment history.
 
 ## API
