@@ -136,27 +136,47 @@ def _currency_for_current_workspace() -> str:
         return "NGN"
 
 
+def create_trial_in_transaction(db: sqlite3.Connection, tenant_id: str, currency: str = "NGN",
+                                now: datetime | None = None) -> sqlite3.Row:
+    """Create the initial Professional trial using the caller's master-DB transaction.
+
+    Called during tenant registration so tenant and subscription commit or roll back
+    together. Existing subscriptions are never reset or restarted.
+    """
+    current = now or _now()
+    existing = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+    if existing:
+        return existing
+    start, end = _iso(current), _iso(current + timedelta(days=TRIAL_DAYS))
+    db.execute("""INSERT INTO billing_subscriptions
+        (id,tenant_id,plan_code,status,currency,billing_interval,trial_started_at,trial_ends_at,
+         current_period_start,current_period_end,provider,created_at,updated_at)
+        VALUES(?,?,?,'trialing',?,'month',?,?,?,?, 'manual',?,?)
+        ON CONFLICT(tenant_id) DO NOTHING""",
+        (str(uuid.uuid4()), tenant_id, "professional", currency.upper() if currency.upper() in {"NGN", "USD"} else "NGN",
+         start, end, start, end, start, start))
+    return db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+
+
+def _expire_trial_if_needed(db: sqlite3.Connection, tenant_id: str, now: datetime) -> sqlite3.Row:
+    row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+    if row and row["status"] == "trialing":
+        try:
+            expired = not row["trial_ends_at"] or datetime.fromisoformat(row["trial_ends_at"].replace("Z", "+00:00")) <= now
+        except (ValueError, TypeError):
+            expired = True
+        if expired:
+            db.execute("UPDATE billing_subscriptions SET status='expired',updated_at=? WHERE tenant_id=?",
+                       (_iso(now), tenant_id))
+            row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+    return row
+
+
 def _ensure_trial(tenant_id: str, currency: str) -> sqlite3.Row:
     now = _now()
     with connect_master() as db:
-        row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
-        if row:
-            if row["status"] == "trialing" and row["trial_ends_at"]:
-                try:
-                    if datetime.fromisoformat(row["trial_ends_at"].replace("Z", "+00:00")) <= now:
-                        db.execute("UPDATE billing_subscriptions SET status='expired',updated_at=? WHERE tenant_id=?", (_iso(now), tenant_id))
-                        row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
-                except ValueError:
-                    db.execute("UPDATE billing_subscriptions SET status='expired',updated_at=? WHERE tenant_id=?", (_iso(now), tenant_id))
-                    row = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
-            return row
-        start, end = _iso(now), _iso(now + timedelta(days=TRIAL_DAYS))
-        db.execute("""INSERT INTO billing_subscriptions
-            (id,tenant_id,plan_code,status,currency,billing_interval,trial_started_at,trial_ends_at,
-             current_period_start,current_period_end,provider,created_at,updated_at)
-            VALUES(?,?,?,'trialing',?,'month',?,?,?,?, 'manual',?,?)""",
-            (str(uuid.uuid4()), tenant_id, "professional", currency, start, end, start, end, start, start))
-        return db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
+        row = create_trial_in_transaction(db, tenant_id, currency, now)
+        return _expire_trial_if_needed(db, tenant_id, now)
 
 
 def _subscription_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -177,39 +197,45 @@ def get_subscription_for_tenant(tenant_id: str, currency: str = "NGN") -> dict[s
 
 
 def consume_invoice_credit(tenant_id: str, at: datetime | None = None) -> dict[str, Any]:
-    """Atomically consume one invoice credit; intended for invoice intake integration."""
-    # Resolve an expired trial before allowing usage, even if the customer has not
-    # opened the billing screen since the trial ended.
-    existing = get_subscription_for_tenant(tenant_id)
-    if existing["status"] not in {"trialing", "active"}:
-        raise ValueError("Subscription is not active")
+    """Atomically consume one monthly invoice credit for this tenant."""
     now = (at or _now()).astimezone(timezone.utc)
     month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
-    if now.month == 12:
-        next_month = datetime(now.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        next_month = datetime(now.year, now.month + 1, 1, tzinfo=timezone.utc)
+    next_month = datetime(now.year + (now.month == 12), 1 if now.month == 12 else now.month + 1, 1, tzinfo=timezone.utc)
     start, end = _iso(month_start), _iso(next_month)
     with connect_master() as db:
         db.execute("BEGIN IMMEDIATE")
         subscription = db.execute("SELECT * FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
         if not subscription:
             raise ValueError("Subscription has not been initialized")
-        if subscription["status"] not in {"trialing", "active"}:
-            raise ValueError("Subscription is not active")
+        subscription = _expire_trial_if_needed(db, tenant_id, now)
+        if not subscription or subscription["status"] not in {"trialing", "active"}:
+            raise ValueError("Subscription is not active. Choose a plan to continue.")
         plan = PLANS.get(subscription["plan_code"], PLANS["starter"])
         limit = plan["limits"]["invoices_per_month"]
         usage = db.execute("SELECT * FROM billing_usage WHERE tenant_id=? AND period_start=?", (tenant_id, start)).fetchone()
         current = int(usage["invoices_processed"]) if usage else 0
         if limit is not None and current >= limit:
-            raise ValueError("Monthly invoice allowance exceeded")
+            raise ValueError("Monthly invoice allowance exceeded. Upgrade your plan to process more invoices.")
         if usage:
-            db.execute("UPDATE billing_usage SET invoices_processed=invoices_processed+1,updated_at=? WHERE id=?", (_iso(now), usage["id"]))
+            db.execute("UPDATE billing_usage SET invoices_processed=invoices_processed+1,updated_at=? WHERE id=?",
+                       (_iso(now), usage["id"]))
         else:
             db.execute("INSERT INTO billing_usage(id,tenant_id,period_start,period_end,invoices_processed,updated_at) VALUES(?,?,?,?,1,?)",
                        (str(uuid.uuid4()), tenant_id, start, end, _iso(now)))
-        updated = db.execute("SELECT invoices_processed FROM billing_usage WHERE tenant_id=? AND period_start=?", (tenant_id, start)).fetchone()
-        return {"invoices_processed": int(updated["invoices_processed"]), "invoice_limit": limit, "period_start": start, "period_end": end}
+        updated = db.execute("SELECT invoices_processed FROM billing_usage WHERE tenant_id=? AND period_start=?",
+                             (tenant_id, start)).fetchone()
+        return {"invoices_processed": int(updated["invoices_processed"]), "invoice_limit": limit,
+                "period_start": start, "period_end": end}
+
+
+def release_invoice_credit(tenant_id: str, at: datetime | None = None) -> None:
+    """Compensate a reserved credit if the operational invoice write fails."""
+    now = (at or _now()).astimezone(timezone.utc)
+    start = _iso(datetime(now.year, now.month, 1, tzinfo=timezone.utc))
+    with connect_master() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""UPDATE billing_usage SET invoices_processed=invoices_processed-1,updated_at=?
+            WHERE tenant_id=? AND period_start=? AND invoices_processed>0""", (_iso(now), tenant_id, start))
 
 
 class CheckoutRequest(BaseModel):
