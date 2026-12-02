@@ -77,7 +77,7 @@ Set these in Railway Variables (never in source control or browser code):
 - `BACHS_SUCCESS_URL=https://your-public-app/billing` (optional)
 - `BACHS_CANCEL_URL=https://your-public-app/billing` (optional)
 
-The sandbox key needs Bachs scopes for product creation, checkout/payment creation and customer checkout. Create the sandbox webhook destination in Bachs Developer Portal → Webhooks and subscribe to:
+The sandbox key needs the Bachs scopes `products:write`, `payments:write` and `customers:write`. Create the sandbox webhook destination in Bachs Developer Portal → Webhooks and subscribe to:
 - `collection.succeeded` (NGN one-off plan payments)
 - `customer.subscription.created`
 - `customer.subscription.updated`
