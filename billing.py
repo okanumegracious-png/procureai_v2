@@ -198,6 +198,9 @@ def get_subscription_for_tenant(tenant_id: str, currency: str = "NGN") -> dict[s
 
 def consume_invoice_credit(tenant_id: str, at: datetime | None = None) -> dict[str, Any]:
     """Atomically consume one monthly invoice credit for this tenant."""
+    # Keep legacy/default workspaces eligible for their one-time initial trial.
+    # Newly registered workspaces already have this row from registration.
+    _ensure_trial(tenant_id, "NGN")
     now = (at or _now()).astimezone(timezone.utc)
     month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
     next_month = datetime(now.year + (now.month == 12), 1 if now.month == 12 else now.month + 1, 1, tzinfo=timezone.utc)
