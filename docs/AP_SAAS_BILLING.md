@@ -47,6 +47,7 @@ All endpoints below require the existing ProcureAI browser session. Mutating end
 - `GET /api/billing/history`: latest 100 payment records for the authenticated organisation.
 - `POST /api/billing/checkout`: creates a Bachs sandbox checkout session when sandbox configuration is enabled; monthly only.
 - `POST /api/billing/cancel`: cancels the local trial, requests Bachs period-end cancellation for recurring USD subscriptions, or ends an NGN one-off plan.
+- `POST /api/billing/webhooks/bachs`: verifies the signed raw-body webhook, deduplicates the event, and applies supported payment/subscription lifecycle updates.
 
 ## Bachs sandbox integration
 
@@ -90,23 +91,22 @@ Never store card number or CVV. Never activate paid access from the browser retu
 
 ## Nigeria and international billing assumptions
 
-- Nigeria: NGN one-time checkout/manual renewal can be supported once the adapter is verified. Do not promise automated NGN recurring until Bachs enables and documents it for the merchant.
-- International: USD recurring subscriptions may be implemented if the merchant account and customer geography are eligible.
+- Nigeria: NGN one-time checkout/manual monthly renewal is implemented for sandbox. Do not promise automated NGN recurring until Bachs enables and documents it for the merchant.
+- International: USD recurring subscriptions are implemented for sandbox, subject to the merchant account and customer geography being eligible.
 - Display and reconcile each currency separately. Do not aggregate NGN and USD without a documented FX rate and reporting timestamp.
 - Enterprise contracts may initially be invoiced and activated by an authorised platform administrator after payment is independently confirmed.
 
 ## Environment variables
 
 - `BACHS_CHECKOUT_ENABLED=false`: sandbox checkout remains disabled until explicitly enabled.
-- Future adapter variables should use server-side secret storage only, e.g. a sandbox secret key and a separate sandbox webhook secret. Never expose them to browser code or commit them to source control.
+- The adapter is sandbox-only. Keep the sandbox API key and webhook signing secret in Railway Variables. Never expose them to browser code or commit them to source control.
 
 ## Production activation checklist
 
 - Confirm Bachs account approval, supported markets, payment methods, fees and settlement.
-- Implement and test exact sandbox checkout and webhook contracts.
-- Add event idempotency, retries, reconciliation and audit logs.
-- Integrate quota consumption with every invoice ingestion/processing path.
-- Integrate trial creation at organisation registration, not first billing-page visit.
+- Add sandbox credentials and a registered webhook destination, then run an end-to-end payment test.
+- Verify product creation, checkout, signed events, duplicate delivery, failed renewals, cancellation and payment history against the real sandbox.
+- Add quota consumption to the future supplier invoice upload/OCR intake route when that workflow is implemented.
 - Add plan upgrade/downgrade proration and cancellation semantics.
 - Add customer receipts, refund/dispute handling and tax treatment.
 - Add tenant-isolation and role-based billing-admin tests.
