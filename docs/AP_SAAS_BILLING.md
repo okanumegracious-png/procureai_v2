@@ -81,6 +81,8 @@ The sandbox key needs Bachs scopes for product creation, checkout/payment creati
 - `customer.subscription.created`
 - `customer.subscription.updated`
 - `customer.subscription.deleted` (USD recurring lifecycle)
+- `invoice.paid` (record successful recurring renewals)
+- `invoice.payment_failed` (move a failed renewal into `past_due`)
 
 Set its generated signing secret as `BACHS_WEBHOOK_SECRET`. Register the deployed HTTPS URL `/api/billing/webhooks/bachs`; do not register a localhost or preview URL that cannot receive provider webhooks.
 
