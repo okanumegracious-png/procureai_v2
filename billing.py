@@ -593,8 +593,8 @@ def create_checkout(payload: CheckoutRequest, request: Request):
     ))
     checkout_id = str(checkout.get("checkout_id") or checkout.get("id") or "")
     checkout_url = str(checkout.get("checkout_url") or "")
-    if not checkout_id or not checkout_url.startswith("https://"):
-        raise HTTPException(status_code=502, detail="Bachs did not return a valid hosted checkout session.")
+    if not checkout_id or not checkout_url.startswith("https://checkout.bachs.io/"):
+        raise HTTPException(status_code=502, detail="Bachs did not return a valid hosted checkout session URL.")
     with connect_master() as db:
         db.execute("""INSERT INTO billing_checkouts
             (checkout_id,tenant_id,plan_code,currency,billing_interval,product_id,amount_minor,recurring,status,checkout_url,created_at,expires_at)
