@@ -453,7 +453,11 @@ def process_bachs_event(event: dict[str, Any]) -> dict[str, Any]:
             interval = str(metadata.get("billing_interval") or "month")
             product_id = str(data.get("product_id") or "")
             product = db.execute("SELECT * FROM billing_products WHERE provider_product_id=?", (product_id,)).fetchone()
-            if tenant_id and plan_code in PLANS and product and product["plan_code"] == plan_code:
+            currency = str(data.get("currency") or "").upper()
+            amount_minor = _minor_units(data.get("amount"))
+            if (tenant_id and plan_code in PLANS and product and product["plan_code"] == plan_code
+                    and product["currency"] == currency and int(product["amount_minor"]) == amount_minor
+                    and product["billing_interval"] == interval):
                 current = db.execute("SELECT updated_at FROM billing_subscriptions WHERE tenant_id=?", (tenant_id,)).fetchone()
                 if current and (not current["updated_at"] or current["updated_at"] <= event_created):
                     status = "canceled" if event_type == "customer.subscription.deleted" else str(data.get("status") or "active")
