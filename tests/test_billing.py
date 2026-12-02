@@ -151,7 +151,7 @@ def test_bachs_usd_subscription_webhook_maps_tenant_and_expires_old_state(tmp_pa
     event = {
         "id": "evt_sub_test",
         "type": "customer.subscription.created",
-        "created_at": "2026-12-02T12:00:00Z",
+        "created_at": "2026-12-02T14:00:00Z",
         "data": {
             "subscription_id": "sub_test",
             "product_id": "prod_pro_usd",
@@ -159,8 +159,8 @@ def test_bachs_usd_subscription_webhook_maps_tenant_and_expires_old_state(tmp_pa
             "currency": "USD",
             "amount": "59.00",
             "billing_cycle": {"interval": "month", "frequency": 1},
-            "current_period_start": "2026-12-02T12:00:00Z",
-            "current_period_end": "2027-01-02T12:00:00Z",
+            "current_period_start": "2026-12-02T14:00:00Z",
+            "current_period_end": "2027-01-02T14:00:00Z",
             "cancel_at_period_end": False,
             "customer": {"customer_id": "cust_usd_test"},
             "metadata": {"tenant_id": "tenant-a", "plan_code": "professional", "billing_interval": "month"},
