@@ -460,8 +460,9 @@ def process_bachs_event(event: dict[str, Any]) -> dict[str, Any]:
                          customer.get("customer_id") or customer.get("id"),data.get("subscription_id"),
                          data.get("current_period_start"),data.get("current_period_end"),
                          int(bool(data.get("cancel_at_period_end"))),event_created,tenant_id))
+        event_metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         db.execute("UPDATE billing_events SET processed_at=?,tenant_id=? WHERE provider_event_id=?",
-                   (now, str(data.get("metadata",{}).get("tenant_id") or "") or None, event_id))
+                   (now, str(event_metadata.get("tenant_id") or "") or None, event_id))
     return {"received": True, "duplicate": False}
 
 
@@ -473,7 +474,8 @@ class CheckoutRequest(BaseModel):
 
 @router.get("/plans")
 def list_plans():
-    return {"plans": [{"code": code, **plan} for code, plan in PLANS.items()], "trial_days": TRIAL_DAYS}
+    return {"plans": [{"code": code, **plan} for code, plan in PLANS.items()],
+            "trial_days": TRIAL_DAYS, "checkout_enabled": BACHS_CHECKOUT_ENABLED}
 
 
 @router.get("/subscription")
@@ -518,8 +520,8 @@ def create_checkout(payload: CheckoutRequest, request: Request):
     if "@" not in email:
         raise HTTPException(status_code=400, detail="A valid workspace email is required for Bachs checkout. Sign in with the organisation email address.")
     subscription = get_subscription_for_tenant(tenant_id, _currency_for_current_workspace())
-    if subscription["status"] == "active" and subscription["currency"] == payload.currency:
-        raise HTTPException(status_code=409, detail="This workspace already has an active subscription in this currency.")
+    if subscription["status"] == "active":
+        raise HTTPException(status_code=409, detail="This workspace already has an active subscription. Cancel or wait for the current period to end before starting another plan.")
     product_id, amount_minor, recurring = _ensure_bachs_product(payload.plan_code, payload.currency, payload.interval)
     checkout_payload: dict[str, Any] = {
         "product_cart": [{"product_id": product_id, "quantity": 1}],
