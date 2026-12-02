@@ -194,7 +194,7 @@ def _expire_trial_if_needed(db: sqlite3.Connection, tenant_id: str, now: datetim
     if row:
         expiry = row["trial_ends_at"] if row["status"] == "trialing" else (
             row["current_period_end"] if row["status"] == "active" and
-            (row["cancel_at_period_end"] or (row["provider"] == "bachs" and not row["provider_subscription_id")) else None
+            (row["cancel_at_period_end"] or (row["provider"] == "bachs" and not row["provider_subscription_id"])) else None
         )
         if expiry:
             try:
