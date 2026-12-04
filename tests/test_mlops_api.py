@@ -55,7 +55,9 @@ def test_endpoint_returns_aggregate_metrics_only(monkeypatch, tmp_path):
         "blocking_reasons": [], "model_blocking_reasons": [],
     })
     monkeypatch.setattr(api, "extract_price_observations", lambda path: [
-        {"item_key": "confidential-pump-name", "quote_id": 1, "request_id": 1}
+        {"item_key": "confidential-pump-name", "quote_id": i, "request_id": i,
+         "created_at": f"2026-01-{i:02d}T10:00:00", "unit_price": 100.0, "currency": "NGN"}
+        for i in range(1, 11)
     ])
     monkeypatch.setattr(api, "evaluate_group_median_baseline", lambda rows: {
         "baseline": "temporal_group_median", "wape": 0.22, "currency": "NGN",
@@ -74,7 +76,11 @@ def test_endpoint_returns_aggregate_metrics_only(monkeypatch, tmp_path):
     assert result["read_only"] is True
     assert result["workspace_ref"] != "default"
     assert result["baseline"]["wape"] == 0.22
+    assert result["baseline"]["holdout_start"] == "2026-01-09T10:00:00"
+    assert result["baseline"]["holdout_end"] == "2026-01-10T10:00:00"
     assert result["candidate"]["wape"] == 0.14
+    assert result["candidate"]["train_requests"] == 8
+    assert result["candidate"]["test_requests"] == 2
     assert result["candidate"]["promotion"]["passed"] is True
     assert result["production_ready"] is False
     assert result["human_approval_required"] is True
