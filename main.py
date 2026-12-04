@@ -48,6 +48,7 @@ from procureai_store import (
 )
 from agentic.intake import IntakeAgent, SQLiteRequestStore
 from mlops.api import router as mlops_router
+from mlops.customer_data import router as customer_data_router
 
 API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -58,6 +59,7 @@ BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="ProcureAI Unified API", version="3.0.0")
 app.include_router(supplier_portal_router)
 app.include_router(mlops_router)
+app.include_router(customer_data_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
 VERCEL_ORIGIN_RE = r"https://[a-z0-9-]+\.vercel\.app"
 SESSION_COOKIE = "procureai_session"
