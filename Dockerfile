@@ -6,11 +6,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir -r mlops/requirements.txt
 
 # Copy application code only; never bake the developer's local SQLite database into the image.
 COPY main.py app.py procureai_store.py supplier_portal.py ./
 COPY agentic ./agentic
+COPY mlops ./mlops
 COPY static ./static
 
 RUN mkdir -p /data
