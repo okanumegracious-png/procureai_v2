@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from procureai_store import get_default_database_path
-from mlops.baseline import evaluate_group_median_baseline
+from mlops.baseline import evaluate_group_median_baseline, temporal_split
 from mlops.data import (
     DatasetNotReady,
     audit_price_dataset,
@@ -94,6 +94,8 @@ def evaluate_production_price_intelligence(request: Request, response: Response)
             return result
 
         observations = extract_price_observations(database_path)
+        train_rows, test_rows = temporal_split(observations)
+        holdout_timestamps = sorted(str(row["created_at"]) for row in test_rows)
         baseline = evaluate_group_median_baseline(observations)
         result["baseline"] = {
             "name": baseline["baseline"],
@@ -103,6 +105,8 @@ def evaluate_production_price_intelligence(request: Request, response: Response)
             "test_quotes": baseline["test_rows"],
             "train_requests": baseline["train_requests"],
             "test_requests": baseline["test_requests"],
+            "holdout_start": holdout_timestamps[0] if holdout_timestamps else None,
+            "holdout_end": holdout_timestamps[-1] if holdout_timestamps else None,
             "evaluation": baseline["evaluation"],
         }
 
@@ -114,6 +118,10 @@ def evaluate_production_price_intelligence(request: Request, response: Response)
                     "currency": candidate["currency"],
                     "train_quotes": candidate["train_quotes"],
                     "test_quotes": candidate["test_quotes"],
+                    "train_requests": len({row.get("request_id", row.get("quote_id")) for row in train_rows}),
+                    "test_requests": len({row.get("request_id", row.get("quote_id")) for row in test_rows}),
+                    "holdout_start": holdout_timestamps[0] if holdout_timestamps else None,
+                    "holdout_end": holdout_timestamps[-1] if holdout_timestamps else None,
                     "distinct_items": candidate["distinct_items"],
                     "distinct_purchase_requests": candidate["distinct_purchase_requests"],
                     "promotion": candidate["promotion"],
