@@ -1,6 +1,6 @@
 """Read-only, tenant-scoped procurement dataset extraction."""
 from __future__ import annotations
-import hashlib, math, re, sqlite3, unicodedata
+import hashlib, math, os, re, sqlite3, unicodedata
 from pathlib import Path
 from typing import Any
 from procureai_store import get_default_database_path
@@ -33,7 +33,7 @@ def resolve_tenant_database(tenant_id: str, master_db_path=None) -> Path:
         row=db.execute("SELECT database_path,status FROM procureai_tenants WHERE tenant_id=?",(tenant_id,)).fetchone()
         if not row or row["status"]!="active": raise DatasetNotReady("Requested workspace is not active.")
         path=Path(row["database_path"]).expanduser().resolve()
-        root=(master.parent/"workspaces").resolve()
+        root=Path(os.getenv("PROCUREAI_WORKSPACES_DIR",str(master.parent/"workspaces"))).expanduser().resolve()
         if root not in path.parents or path.suffix not in (".db",".sqlite3"):
             raise DatasetNotReady("Workspace path failed the storage boundary check.")
         return path
