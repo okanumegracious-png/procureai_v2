@@ -56,10 +56,13 @@ notes, project/client/site fields, database paths or raw observations. It
 does not persist a model, artifact, report or procurement record. Responses
 are marked `Cache-Control: no-store`. Cross-tenant pooling is disabled.
 
-The Docker image installs the pinned optional packages in
-`mlops/requirements.txt` and copies the MLOps package. Scikit-learn remains
-lazily imported when an administrator requests evaluation, not at application
-startup. This increases the image size; it does not change procurement logic.
+Railway currently builds this service with Railpack, so the pinned scikit-learn
+and joblib packages are also declared in the root `requirements.txt` (and in
+`mlops/requirements.txt` for isolated CLI use). The Dockerfile installs the same
+MLOps requirements and copies the package for Docker-based deployments.
+Scikit-learn remains lazily imported when an administrator requests evaluation,
+not at application startup. This increases the image size; it does not change
+procurement logic.
 
 ### Enable, run and roll back
 1. Review and merge the feature branch only after CI passes.
