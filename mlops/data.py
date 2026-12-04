@@ -21,7 +21,7 @@ def _ro(path: Path) -> sqlite3.Connection:
 
 def normalize_item(value: Any) -> str:
     value=unicodedata.normalize("NFKC",str(value or "")).casefold().strip()
-    return re.sub(r"[^\\w]+"," ",value,flags=re.UNICODE).strip()
+    return re.sub(r"[^A-Za-z0-9]+", " ", value).strip()
 
 def resolve_tenant_database(tenant_id: str, master_db_path=None) -> Path:
     master=Path(master_db_path or get_default_database_path()).expanduser().resolve()
