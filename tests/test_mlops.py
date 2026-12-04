@@ -70,3 +70,21 @@ def test_tenant_resolution_is_confined_to_workspaces(tmp_path):
 def test_missing_schema_fails_closed(tmp_path):
     path=tmp_path/"empty.sqlite"; sqlite3.connect(path).close()
     with pytest.raises(Exception): extract_price_observations(path)
+
+def test_candidate_model_evaluates_on_request_holdout():
+    from datetime import datetime,timedelta
+    from mlops.model import evaluate_price_candidate
+    rows=[]
+    start=datetime(2026,1,1)
+    for i in range(60):
+        item=f"pump model {i%12}"
+        stamp=(start+timedelta(days=i)).isoformat()
+        rows.append({"quote_id":i+1,"request_id":i+1,"item_key":item,
+            "category":"equipment","unit":"ea","quantity":1+(i%5),
+            "unit_price":100+(i%12)*4+(i%5)*2,"created_at":stamp,"currency":"NGN"})
+    model,report=evaluate_price_candidate(rows)
+    assert report["observations"]==60
+    assert report["train_quotes"]==48 and report["test_quotes"]==12
+    assert report["human_approval_required"] is True
+    assert report["production_ready"] is False
+    assert "passed" in report["promotion"]
