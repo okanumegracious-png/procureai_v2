@@ -85,24 +85,37 @@ def extract_price_observations(database_path) -> list[dict]:
     finally: db.close()
 
 def audit_price_dataset(database_path) -> dict:
+    """Return aggregate readiness only; never return source records."""
     path=Path(database_path); db=_ro(path)
     try:
         tables={r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         counts={t:int(db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]) for t in ("requests","quotes") if t in tables}
+        currency_ok=False
+        if "company_profile" in tables:
+            cols={r["name"] for r in db.execute("PRAGMA table_info(company_profile)")}
+            if "currency" in cols:
+                profile=db.execute("SELECT currency FROM company_profile WHERE id=1").fetchone()
+                currency_ok=bool(profile and str(profile["currency"] or "").strip())
     finally: db.close()
-    rows=extract_price_observations(path) if {"requests","quotes","company_profile"}<=tables else []
+    required={"requests","quotes","company_profile"}
+    if not required<=tables:
+        rows=[]
+    elif not currency_ok:
+        rows=[]
+    else:
+        rows=extract_price_observations(path)
     items=len({r["item_key"] for r in rows}); requests=len({r["request_id"] for r in rows})
     currencies=sorted({r["currency"] for r in rows})
     blockers=[]
-    if not {"requests","quotes","company_profile"}<=tables: blockers.append("missing_required_workspace_tables")
+    if not required<=tables: blockers.append("missing_required_workspace_tables")
+    if not currency_ok: blockers.append("currency_missing_or_mixed")
     if len(rows)<MIN_BASELINE_ROWS: blockers.append("fewer_than_20_usable_quotes")
     if items<MIN_BASELINE_ITEMS: blockers.append("fewer_than_5_distinct_items")
     if requests<MIN_BASELINE_REQUESTS: blockers.append("fewer_than_10_distinct_purchase_requests")
-    if len(currencies)!=1: blockers.append("currency_missing_or_mixed")
     model_blockers=(["fewer_than_50_usable_quotes"] if len(rows)<MIN_MODEL_ROWS else [])+(
         ["fewer_than_10_distinct_items"] if items<MIN_MODEL_ITEMS else [])+(
         ["fewer_than_20_distinct_purchase_requests"] if requests<MIN_MODEL_REQUESTS else [])+(
-        ["currency_missing_or_mixed"] if len(currencies)!=1 else [])
+        ["currency_missing_or_mixed"] if not currency_ok else [])
     return {"read_only":True,"source_row_counts":counts,"usable_observations":len(rows),
         "distinct_items":items,"distinct_purchase_requests":requests,"currencies":currencies,
         "ready_for_baseline":not blockers,"ready_for_model":not model_blockers,
