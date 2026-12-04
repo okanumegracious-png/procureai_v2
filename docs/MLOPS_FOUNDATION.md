@@ -1,56 +1,47 @@
 # ProcureAI MLOps Foundation v1
 
-## Scope
+## Actual data layout
+The master SQLite database contains `procureai_tenants`. Each active tenant has
+an independent workspace database. The default tenant uses the master database;
+other tenant paths must resolve beneath its `workspaces` directory. The extractor
+resolves one workspace at a time and never pools data across companies.
 
-This change adds a read-only data-readiness and baseline-evaluation layer for the
-first proposed model, procurement price intelligence. It does not train or
-deploy a predictive model, add a prediction endpoint, change procurement
-decisions, or modify the production database schema.
+Within a workspace it reads structured fields from `requests`, `quotes`, and
+`company_profile`. Currency comes from the workspace profile, never inference.
+Supplier identities/contact details, quotation notes, request site/client details,
+user identities and raw documents are excluded.
 
-## Data contract
+## Model and KPI contract
+- Model: `procurement_price_v1`
+- Outcome: reduce avoidable purchase-price variance without weakening technical compliance.
+- KPI: WAPE on a chronological holdout of unseen purchase requests.
+- Proposed pilot target: WAPE <= 15%; a hypothesis, not an achieved result.
+- Baseline: historical median by item/category/unit with category/unit and global fallback.
+- Candidate: random-forest regression using item/category/unit, quantity and calendar features.
+- Candidate must beat the same temporal baseline by >=5% relative and meet the KPI target.
+- Quotes from one purchase request are kept together in one split.
+- One workspace and one currency per experiment; no FX conversion or cross-tenant training.
 
-The extractor reads the active tenant database using the existing
-`get_database_path()` context. It opens SQLite in read-only/query-only mode and
-uses only structured fields from `requests`, `quotes`, and the workspace
-currency in `company_profile`.
-
-It deliberately excludes supplier names and contacts, quotation notes, free-text
-site/client details, credentials, and raw documents. Rows with missing currency,
-invalid/non-positive quantities or prices, missing units, item labels, or
-timestamps are excluded from the price dataset. No currency is inferred from a
-geographic location or hard-coded.
-
-## First model KPI contract
-
-- Business outcome: reduce avoidable purchase-price variance without weakening
-  technical compliance.
-- Primary metric: WAPE (weighted absolute percentage error) on a chronological
-  holdout.
-- Proposed pilot target: WAPE <= 15%; this is a hypothesis, not a measured result.
-- Baseline: historical group median by normalized item, category, and unit,
-  falling back to category/unit median and then global median.
-- Minimum data readiness: 20 usable quote observations and five distinct items.
-  This is a conservative initial gate, not a guarantee of statistical sufficiency.
-- Any future candidate must beat the baseline by at least 5% relative and meet
-  the approved KPI target before registry promotion.
-
-## Safety and governance
-
-- Extraction is read-only and tenant-scoped.
-- No supplier award, purchase order, RFQ, or payment action is automated.
-- Currency must be explicit in the tenant workspace; mixed currencies must be
-  split into separate evaluation cohorts before modelling.
-- Technical compliance remains an independent human approval gate.
-- Production model promotion, serving, drift monitoring, and retraining are not
-  enabled in this foundation release.
+## Readiness
+Baseline requires >=20 usable quotes, >=5 items, >=10 distinct requests, one currency.
+Candidate requires >=50 usable quotes, >=10 items, >=20 distinct requests, one currency.
+These are minimum engineering gates, not guarantees of statistical sufficiency.
 
 ## Commands
-
 ```bash
 python -m mlops.cli audit
-python -m mlops.cli baseline
-python -m pytest -q
+python -m mlops.cli audit --tenant-id default
+python -m mlops.cli baseline --tenant-id default
+pip install -r mlops/requirements.txt
+python -m mlops.cli evaluate --tenant-id default --output candidate.joblib
 ```
 
-The baseline command exits with status 2 when data readiness requirements are
-not met. This is an intentional fail-closed outcome.
+Artifacts are saved only when both KPI gates pass. Passing offline evaluation
+does not authorize production deployment; business-owner approval, registry,
+monitoring and rollback remain required.
+
+## Production access limitation
+This code change has not queried the production database. Railway mounts the
+persistent volume at `/data`; this GitHub editing environment cannot read that
+volume. Real baseline/model metrics must run against an approved read-only
+snapshot or a read-only execution context inside the Railway service.
