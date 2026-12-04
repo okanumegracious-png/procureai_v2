@@ -52,6 +52,7 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     if (page === "overview") loadProjectTrends();
     if (page === "settings") loadDatabaseBackups();
     if (page === "invoices") loadInvoices();
+    if (page === "intelligence") loadCustomerIntelligence();
     if (page === "projects") {
       activeProjectId = null;
       document.getElementById("projectWorkspaceView").hidden = true;
@@ -2188,3 +2189,58 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
     });
   }, {once:true});
 }
+
+
+// --- Customer procurement data and price-intelligence readiness ---
+async function loadCustomerIntelligence() {
+  const status = document.getElementById("intelligenceReadiness");
+  if (!status) return;
+  status.textContent = "Loading workspace data checks…";
+  try {
+    const response = await apiFetch(`${API}/mlops/customer-data/status`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Could not load data readiness");
+    const audit = data.audit || {};
+    document.getElementById("intelligenceObservations").textContent = Number(audit.usable_observations || 0).toLocaleString();
+    document.getElementById("intelligenceItems").textContent = Number(audit.distinct_items || 0).toLocaleString();
+    document.getElementById("intelligenceRequests").textContent = Number(audit.distinct_purchase_requests || 0).toLocaleString();
+    document.getElementById("intelligenceCurrency").textContent = (audit.currencies || []).join(", ") || "Not set";
+    const baseline = audit.ready_for_baseline ? "Ready for baseline evaluation" : "Collecting more history";
+    const candidate = audit.ready_for_model ? "Candidate evaluation threshold reached" : "Candidate model not ready";
+    const blockers = (audit.blocking_reasons || []).map(x => x.replaceAll("_", " ")).join(" · ");
+    status.innerHTML = `<div class="intelligence-check-row"><b>${baseline}</b><span>${audit.ready_for_baseline ? "Threshold met" : "Not yet met"}</span></div><div class="intelligence-check-row"><b>${candidate}</b><span>${audit.ready_for_model ? "Threshold met" : "Not yet met"}</span></div><p>${blockers ? "Baseline gaps: " + blockers + "." : "Baseline readiness checks passed."}</p>`;
+    document.getElementById("intelligenceConsent").checked = Boolean(data.consent?.allow_model_improvement);
+    document.getElementById("intelligenceConsentStatus").textContent = data.consent?.updated_at
+      ? `Preference last updated ${new Date(data.consent.updated_at).toLocaleString()}.`
+      : "No model-improvement contribution preference has been saved. The default is opted out.";
+  } catch (error) {
+    status.textContent = error.message;
+    document.getElementById("intelligenceConsentStatus").textContent = "Could not load your data preference.";
+  }
+}
+document.getElementById("refreshIntelligence")?.addEventListener("click", loadCustomerIntelligence);
+document.getElementById("intelligenceConsentForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = document.getElementById("saveIntelligenceConsent");
+  const status = document.getElementById("intelligenceConsentStatus");
+  button.disabled = true;
+  status.textContent = "Saving your preference…";
+  try {
+    const response = await apiFetch(`${API}/mlops/customer-data/consent`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({allow_model_improvement: document.getElementById("intelligenceConsent").checked})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Could not save data preference");
+    status.textContent = data.consent.allow_model_improvement
+      ? "Opt-in saved. Your workspace remains isolated; cross-customer training is not currently enabled."
+      : "Opt-out saved. Your workspace data will not be included in any future model-improvement contribution under this preference.";
+    showToast("Data preference saved.");
+  } catch (error) {
+    status.textContent = error.message;
+    showToast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
