@@ -9,8 +9,7 @@ def _features(rows):
     result=[]
     for r in rows:
         dt=datetime.fromisoformat(str(r["created_at"]).replace("Z","+00:00"))
-        result.append({"item_key":r["item_key"],"category":r["category"],"unit":r["unit"],
-            "quantity":float(r["quantity"]),"year":dt.year,"month":dt.month})
+        result.append([r["item_key"],r["category"],r["unit"],float(r["quantity"]),dt.year,dt.month])
     return result
 
 def build_price_pipeline():
@@ -22,8 +21,8 @@ def build_price_pipeline():
     except ImportError as exc:
         raise RuntimeError("Install MLOps dependencies with pip install -r mlops/requirements.txt") from exc
     transform=ColumnTransformer([
-        ("categorical",OneHotEncoder(handle_unknown="ignore"),["item_key","category","unit"]),
-        ("numeric","passthrough",["quantity","year","month"]),
+        ("categorical",OneHotEncoder(handle_unknown="ignore"),[0,1,2]),
+        ("numeric","passthrough",[3,4,5]),
     ])
     return Pipeline([("features",transform),("model",RandomForestRegressor(
         n_estimators=300,max_depth=8,min_samples_leaf=2,max_features=0.8,
