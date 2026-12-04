@@ -59,7 +59,7 @@ def test_metrics_and_zero_baseline_gate():
 
 def test_tenant_resolution_is_confined_to_workspaces(tmp_path):
     master=tmp_path/"master.sqlite"; root=tmp_path/"workspaces"; root.mkdir()
-    tenant=root/"tenant.sqlite"; make_database(tenant,2)
+    tenant=root/"tenant.sqlite3"; make_database(tenant,2)
     db=sqlite3.connect(master)
     db.execute("CREATE TABLE procureai_tenants(tenant_id TEXT,database_path TEXT,status TEXT)")
     db.execute("INSERT INTO procureai_tenants VALUES('tenant-a',?,'active')",(str(tenant),))
