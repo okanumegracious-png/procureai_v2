@@ -26,10 +26,10 @@ No production environment, production database, live email provider, Bachs accou
 
 ### High priority
 
-1. **Role-based permissions are not implemented.** The workspace user table stores a `role`, but the authenticated request middleware does not load or enforce role permissions. New workspaces currently create their first user as admin, and there is no in-app user/role management workflow. Before adding team roles, define and enforce an explicit permission matrix for admin, procurement, finance and read-only users.
+1. **Full role-based permissions remain incomplete.** The authenticated middleware now loads the workspace role and fails closed unless it is `admin`, preventing an unconfigured `viewer`, `procurement` or `finance` account from inheriting administrator access. This is an interim admin-only policy, not a finished team-permissions system. There is still no in-app user/role management workflow or agreed permission matrix for admin, procurement, finance and read-only users.
 2. **Supplier invoice intake is missing.** There is no supplier invoice upload/OCR ingestion workflow yet. The existing invoice endpoint creates an internal payable record from an approved PO; it is not an uploaded supplier invoice and does not perform three-way matching against goods received.
 3. **Real RFQ delivery is not verified.** Automated tests can confirm the provider adapter is called and that message content is built correctly, but they cannot prove delivery to a real supplier mailbox. A controlled provider-level test is still required. It must be performed in an explicitly approved non-production environment; no live supplier emails were sent during this audit.
-4. **Latest CI has not run against the audit commits.** The last recorded GitHub Actions success is for the earlier PR head from 2 December. The current audit commits need a fresh full Python compile and regression run before merge. The tests added in this audit are not represented as passing until that run completes.
+4. **Latest CI has not run against the audit commits.** The last recorded GitHub Actions success is for the earlier PR head from 2 December. The current audit commits need a fresh full Python compile and regression run before merge. The tests added in this audit, including session expiry, tenant isolation and fail-closed role checks, are not represented as passing until that run completes.
 
 ### Product completeness
 
