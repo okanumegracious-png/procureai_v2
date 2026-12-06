@@ -2469,10 +2469,39 @@ def dashboard_create_invoice(order_id: int, request: Request):
     credit_consumed = False
     reserved_period_start = None
     try:
+        # Do the fast read-only checks before reserving a credit. For the legacy
+        # default workspace, the master and tenant databases are the same file.
         with dashboard_module.connect() as db:
             _ensure_invoice_table(db)
-            # Serialize invoice existence checks and invoice-number allocation.
-            # The unique order_id constraint remains the final duplicate guard.
+            order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
+            if not order:
+                raise HTTPException(status_code=404, detail="Purchase order not found")
+            if order["status"] != "Approved":
+                raise HTTPException(status_code=409, detail="An invoice can only be generated from an approved purchase order.")
+            existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+
+        # Reserve outside the tenant write transaction. This avoids attempting
+        # to acquire a second SQLite write lock when tenant_id='default' and the
+        # master and tenant database paths point to the same SQLite file.
+        try:
+            reservation = consume_invoice_credit(tenant_id)
+            reserved_period_start = reservation.get("period_start")
+            credit_consumed = True
+        except ValueError as exc:
+            # A concurrent request may have completed the invoice while this
+            # request was checking quota. Prefer the duplicate conflict response.
+            with dashboard_module.connect() as db:
+                existing = db.execute("SELECT invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+            raise HTTPException(status_code=402, detail=str(exc))
+
+        # Recheck under a serialized tenant transaction before allocating the
+        # invoice number and inserting. A racing duplicate releases its reservation.
+        with dashboard_module.connect() as db:
+            _ensure_invoice_table(db)
             db.execute("BEGIN IMMEDIATE")
             order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
             if not order:
@@ -2482,14 +2511,6 @@ def dashboard_create_invoice(order_id: int, request: Request):
             existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
             if existing:
                 raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
-            # The current AP record-creation action is the quota boundary. Reserve
-            # before writing; compensate if the tenant DB transaction fails.
-            try:
-                reservation = consume_invoice_credit(tenant_id)
-                reserved_period_start = reservation.get("period_start")
-                credit_consumed = True
-            except ValueError as exc:
-                raise HTTPException(status_code=402, detail=str(exc))
             count = db.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]
             issue_date = date.today()
             due_date = issue_date + timedelta(days=max(0, int(order["payment_days"] or 0)))
@@ -2519,7 +2540,6 @@ def dashboard_create_invoice(order_id: int, request: Request):
         if credit_consumed:
             release_invoice_credit(tenant_id, period_start=reserved_period_start)
         raise
-
 @app.get("/api/invoices/{invoice_id}")
 def dashboard_invoice_detail(invoice_id: int):
     with dashboard_module.connect() as db:
