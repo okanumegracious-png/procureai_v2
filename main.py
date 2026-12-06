@@ -2310,6 +2310,11 @@ def dashboard_create_order_from_analysis(payload: AnalysisPurchaseOrderPayload, 
             (payload.quote_id,)).fetchone()
         if not quote:
             raise HTTPException(status_code=404, detail="Quotation not found")
+        project_state = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (quote["request_id"],)).fetchone()
+        if project_state and project_state["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. New purchase orders cannot be created from its quotations.")
         _require_request_buyer_confirmation(db, int(quote["request_id"]))
         supplier_status = (quote["supplier_status"] or "").strip().casefold()
         if supplier_status not in {"verified", "active"} or "[fictional demo]" in quote["supplier_name"].casefold():
@@ -2373,6 +2378,11 @@ def dashboard_create_order(payload: DashboardOrderPayload, request: Request):
         supplier = db.execute("SELECT * FROM suppliers WHERE id=?", (payload.supplier_id,)).fetchone()
         if not req or not quote or not supplier:
             raise HTTPException(status_code=404, detail="A matching request, supplier and quotation are required")
+        project_state = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (payload.request_id,)).fetchone()
+        if project_state and project_state["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. New purchase orders cannot be created from its quotations.")
         _require_request_buyer_confirmation(db, int(payload.request_id))
         supplier_status = str(supplier["status"] or "").strip().casefold()
         if supplier_status not in {"verified", "active"} or "[fictional demo]" in str(supplier["name"]).casefold():
@@ -2956,6 +2966,11 @@ def complete_project(project_id: str, payload: ProjectCompletionPayload, request
             raise HTTPException(status_code=409, detail="This project is already closed or archived.")
         if project["status"] == "cancelled":
             raise HTTPException(status_code=409, detail="A cancelled project cannot be marked as completed.")
+        pending_orders = db.execute("""SELECT COUNT(*) FROM orders o
+            JOIN project_purchase_requests pr ON pr.request_id=o.request_id
+            WHERE pr.project_id=? AND o.status='Pending approval'""", (project_id,)).fetchone()[0]
+        if pending_orders:
+            raise HTTPException(status_code=409, detail="Resolve pending purchase-order approvals before completing this project.")
         db.execute("""INSERT INTO project_closures(project_id,completed_at,closed_by,completion_note,progress_at_close)
             VALUES(?,?,?,?,?)""",
             (project_id,now,actor,payload.completion_note.strip(),float(project["progress_percent"] or 0)))
@@ -2984,6 +2999,11 @@ def terminate_project(project_id: str, payload: ProjectTerminationPayload, reque
             raise HTTPException(status_code=409, detail="This project has already been terminated.")
         if project["status"] == "completed":
             raise HTTPException(status_code=409, detail="A completed project cannot be terminated. Its completion record is already final.")
+        pending_orders = db.execute("""SELECT COUNT(*) FROM orders o
+            JOIN project_purchase_requests pr ON pr.request_id=o.request_id
+            WHERE pr.project_id=? AND o.status='Pending approval'""", (project_id,)).fetchone()[0]
+        if pending_orders:
+            raise HTTPException(status_code=409, detail="Resolve pending purchase-order approvals before terminating this project.")
         db.execute("""CREATE TABLE IF NOT EXISTS project_terminations (
             project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
             terminated_at TEXT NOT NULL,
