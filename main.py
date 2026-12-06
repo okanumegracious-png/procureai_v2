@@ -1899,6 +1899,8 @@ def dashboard_send_po_overview(order_id: int, request: Request):
             JOIN requests r ON r.id=o.request_id WHERE o.id=?""", (order_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Purchase order not found")
+        if row["status"] != "Approved":
+            raise HTTPException(status_code=409, detail="Send the seller overview only after the purchase order has been approved. A pending proposal is not authority to supply.")
         existing = db.execute("SELECT recipient,sent_at FROM supplier_po_overview_emails WHERE order_id=?", (order_id,)).fetchone()
         if existing:
             return {"success": True, "already_sent": True, "recipient": existing["recipient"], "sent_at": existing["sent_at"]}
