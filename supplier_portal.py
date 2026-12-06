@@ -187,6 +187,9 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                 db.execute("""INSERT INTO supplier_rfq_invites(request_id,supplier_id,token_hash,recipient,status,expires_at,created_at)
                     VALUES(?,?,?,?,?,?,?)""",(request_id,supplier["id"],_hash(raw),email,"sending",expires,_now()))
                 invite_id=db.execute("SELECT last_insert_rowid()").fetchone()[0]
+            # Release the tenant write lock before touching the master database.
+            # In the default workspace both stores share the same SQLite file.
+            db.commit()
             base=os.getenv("PROCUREAI_PUBLIC_URL",os.getenv("APP_BASE_URL","https://procureaiv2-production.up.railway.app")).split(",")[0].strip().rstrip("/")
             link=base+"/supplier-portal/"+raw
             q=dict(req); s=dict(supplier)
@@ -207,10 +210,8 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                         "INSERT OR REPLACE INTO procureai_supplier_portal_tenants(token_hash,tenant_id,expires_at) VALUES(?,?,?)",
                         (_hash(raw), portal_tenant_id, expires),
                     )
-                # Publish the invitation before the email leaves the provider.
-                # Otherwise a supplier clicking immediately can reach the portal
-                # while the invitation row is still uncommitted and receive a 404.
-                db.commit()
+                # The invitation row and tenant mapping are now committed before
+                # the email leaves the provider, so immediate clicks can resolve.
                 _send_email(email,subject,text_body,body)
                 db.execute("UPDATE supplier_rfq_invites SET status='sent',sent_at=? WHERE id=?",( _now(),invite_id))
                 db.commit()
