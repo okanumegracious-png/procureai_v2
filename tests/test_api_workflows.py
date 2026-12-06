@@ -577,6 +577,13 @@ def test_supplier_portal_submission_is_single_use(authenticated_client):
     }
     submitted = client.post(f"/api/supplier-portal/{token}", json=payload)
     assert submitted.status_code == 200, submitted.text
+    with dashboard_module.connect() as db:
+        rfq_delivery = db.execute(
+            "SELECT recipient,sent_by FROM supplier_request_emails WHERE quote_id=?",
+            (submitted.json()["quote_id"],),
+        ).fetchone()
+    assert rfq_delivery["recipient"] == "portal@supplier.example"
+    assert rfq_delivery["sent_by"] == "Supplier portal"
     duplicate = client.post(f"/api/supplier-portal/{token}", json=payload)
     assert duplicate.status_code == 409
     with dashboard_module.connect() as db:
