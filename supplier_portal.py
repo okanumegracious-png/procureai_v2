@@ -289,6 +289,15 @@ def supplier_portal_submit(token: str, payload: SupplierPortalSubmission):
             VALUES(?,?,?,?,?,?,?,?,?)""",
             (invite["supplier_id"],invite["request_id"],payload.unit_price,payload.freight,payload.tax_rate,
              payload.lead_days,payload.payment_days,note,_now()))
+        # PO generation uses this record as proof that the supplier received the RFQ.
+        # Secure-portal invitations must satisfy the same gate as manually sent RFQs.
+        import main as procureai_main
+        procureai_main._ensure_supplier_request_email_table(db)
+        db.execute("""INSERT OR IGNORE INTO supplier_request_emails
+            (quote_id,supplier_id,request_id,recipient,sent_by,sent_at)
+            VALUES(?,?,?,?,?,?)""",
+            (cur.lastrowid,invite["supplier_id"],invite["request_id"],invite["recipient"],
+             "Supplier portal",invite["sent_at"] or _now()))
         updated=db.execute("""UPDATE supplier_rfq_invites SET status='submitted',submitted_at=?,quote_id=?
             WHERE id=? AND status='sent' AND quote_id IS NULL""",(_now(),cur.lastrowid,invite["id"]))
         if updated.rowcount != 1:
