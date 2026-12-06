@@ -120,7 +120,7 @@ def test_purchase_order_overview_email_marks_pending_order_as_non_authorising(mo
         "freight": 10000, "total": 547500, "lead_days": 5, "payment_days": 30,
     }
     procureai_main._send_supplier_po_overview_email(order)
-    assert sent["recipient"] == "sales@example.com"
+    assert sent["recipient"] == ["sales@example.com"]
     assert "Purchase Order Overview PO-261125-001" in sent["message"]["Subject"]
     assert "PO-261125-001" in sent["text"]
     assert "Pending approval" in sent["text"]
