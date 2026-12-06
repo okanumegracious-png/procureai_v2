@@ -585,3 +585,76 @@ def test_supplier_portal_submission_is_single_use(authenticated_client):
             (request.json()["id"], supplier.json()["supplier_id"]),
         ).fetchone()[0]
     assert quote_count == 1
+
+
+def test_expired_browser_session_is_rejected(authenticated_client):
+    client = authenticated_client
+    session_token = client.cookies.get("procureai_session")
+    assert session_token
+    with procureai_main.connect_master() as master:
+        master.execute(
+            "UPDATE auth_sessions SET expires_at=0 WHERE token_hash=?",
+            (procureai_main._token_hash(session_token),),
+        )
+    response = client.get("/api/dashboard")
+    assert response.status_code == 401
+
+
+def test_authenticated_workspace_sessions_cannot_read_each_others_projects(authenticated_client, tmp_path):
+    client = authenticated_client
+    default_session = client.cookies.get("procureai_session")
+    default_csrf = client.cookies.get("procureai_csrf")
+    default_project = client.post("/api/projects", json={
+        "title": "Company One Private Project",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+    })
+    assert default_project.status_code == 201, default_project.text
+
+    tenant_id = "org_isolation_test"
+    workspace_path = procureai_main._workspace_directory() / f"{tenant_id}.sqlite3"
+    procureai_main._initialize_workspace_database(workspace_path, {
+        "company_name": "Company Two Ltd",
+        "registration_number": "RC 222222",
+        "industry": "Engineering",
+        "currency": "NGN",
+    })
+    second_session = "test-session-for-company-two"
+    second_csrf = "test-csrf-for-company-two"
+    with procureai_main.connect_master() as master:
+        master.execute("""INSERT INTO procureai_tenants
+            (tenant_id,company_name,database_path,status,created_at)
+            VALUES(?,?,?,'active',?)""",
+            (tenant_id, "Company Two Ltd", str(workspace_path), datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO procureai_workspace_users
+            (tenant_id,email,full_name,role,created_at) VALUES(?,?,?,?,?)""",
+            (tenant_id, "admin@company-two.example", "Company Two Admin", "admin",
+             datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO auth_sessions
+            (token_hash,username,csrf_hash,expires_at,created_at,tenant_id)
+            VALUES(?,?,?,?,?,?)""",
+            (procureai_main._token_hash(second_session), "admin@company-two.example",
+             hashlib.sha256(second_csrf.encode()).hexdigest(), int(time.time()) + 3600,
+             datetime.now(timezone.utc).isoformat(), tenant_id))
+
+    client.cookies.set("procureai_session", second_session)
+    client.cookies.set("procureai_csrf", second_csrf)
+    client.headers.update({"X-CSRF-Token": second_csrf})
+    company_two_projects = client.get("/api/projects")
+    assert company_two_projects.status_code == 200, company_two_projects.text
+    assert company_two_projects.json()["projects"] == []
+
+    second_project = client.post("/api/projects", json={
+        "title": "Company Two Private Project",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+    })
+    assert second_project.status_code == 201, second_project.text
+
+    client.cookies.set("procureai_session", default_session)
+    client.cookies.set("procureai_csrf", default_csrf)
+    client.headers.update({"X-CSRF-Token": default_csrf})
+    company_one_projects = client.get("/api/projects")
+    assert company_one_projects.status_code == 200, company_one_projects.text
+    titles = [item["title"] for item in company_one_projects.json()["projects"]]
+    assert titles == ["Company One Private Project"]
