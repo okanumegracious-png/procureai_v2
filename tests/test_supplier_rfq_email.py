@@ -88,3 +88,32 @@ def test_shared_delivery_replaces_existing_to_header_without_duplicating_it(monk
     )
 
     assert sent["message"].get_all("To") == ["one@supplier.test, two@supplier.test"]
+
+
+def test_manual_rfq_email_uses_shared_configured_provider(monkeypatch):
+    captured = {}
+
+    def fake_delivery(message, recipients, text_body, html_body):
+        captured["message"] = message
+        captured["recipients"] = recipients
+        captured["text"] = text_body
+        captured["html"] = html_body
+
+    monkeypatch.setattr(procureai_main, "_deliver_supplier_email", fake_delivery)
+    procureai_main._send_supplier_request_email({
+        "supplier_email": "buyer@supplier.example",
+        "supplier_name": "Test Supplier",
+        "request_code": "PR-0200",
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "additional_information": "415V, 3-phase, IP55",
+    })
+
+    assert captured["recipients"] == ["buyer@supplier.example"]
+    assert captured["message"]["To"] == "buyer@supplier.example"
+    assert "PR-0200" in captured["text"]
+    assert "415V" in captured["html"]
