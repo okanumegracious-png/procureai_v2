@@ -206,11 +206,17 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                         "INSERT OR REPLACE INTO procureai_supplier_portal_tenants(token_hash,tenant_id,expires_at) VALUES(?,?,?)",
                         (_hash(raw), portal_tenant_id, expires),
                     )
+                # Publish the invitation before the email leaves the provider.
+                # Otherwise a supplier clicking immediately can reach the portal
+                # while the invitation row is still uncommitted and receive a 404.
+                db.commit()
                 _send_email(email,subject,text_body,body)
                 db.execute("UPDATE supplier_rfq_invites SET status='sent',sent_at=? WHERE id=?",( _now(),invite_id))
+                db.commit()
                 sent.append({"supplier":s["name"],"email":email})
             except Exception as exc:
                 db.execute("UPDATE supplier_rfq_invites SET status='failed',error=? WHERE id=?",(str(exc)[:300],invite_id))
+                db.commit()
                 failed.append({"supplier":s["name"],"error":str(exc)[:240]})
         db.execute("""CREATE TABLE IF NOT EXISTS audit_events(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,details_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL)""")
         db.execute("INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at) VALUES(?,?,?,?,?,?)",(actor,"dispatch_supplier_rfqs","purchase_request",str(request_id),json.dumps({"sent":len(sent),"skipped":len(skipped),"failed":len(failed)}),_now()))
