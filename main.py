@@ -420,7 +420,7 @@ def _send_supplier_po_overview_email(order: dict):
     message["To"] = recipient
     message.set_content(body_text)
     message.add_alternative(html_body, subtype="html")
-    _deliver_supplier_email(message, recipient, body_text, html_body)
+    _deliver_supplier_email(message, [recipient], body_text, html_body)
 
 def _send_supplier_request_email(quote):
     """Build the manual RFQ email and use the same provider adapter as portal mail."""
