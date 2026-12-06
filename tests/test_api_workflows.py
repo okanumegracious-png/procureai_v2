@@ -764,6 +764,8 @@ def test_rfq_invitation_is_committed_before_supplier_email_is_sent(authenticated
     monkeypatch.setattr(supplier_portal, "_send_email", fake_send)
     dispatched = supplier_portal.dispatch_request_rfq(request_id, "test")
     assert dispatched["sent_count"] == 1, repr(dispatched)
+    delete_invited_supplier = client.delete(f"/api/suppliers/{supplier_id}")
+    assert delete_invited_supplier.status_code == 409
     with dashboard_module.connect() as db:
         invite = db.execute(
             "SELECT status FROM supplier_rfq_invites WHERE request_id=? AND supplier_id=?",
