@@ -703,3 +703,62 @@ def test_workspace_role_without_permission_policy_is_denied(authenticated_client
     })
     assert response.status_code == 403
     assert "permission policy" in response.json()["detail"]
+
+
+def test_rfq_invitation_is_committed_before_supplier_email_is_sent(authenticated_client, monkeypatch):
+    client = authenticated_client
+    project = client.post("/api/projects", json={
+        "title": "RFQ invitation visibility test",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+        "project_location": "Port Harcourt",
+        "project_category": "Mechanical",
+        "estimated_budget": 500000,
+        "expected_duration_days": 30,
+        "priority": "medium",
+        "planned_purchase_requests": 1,
+    })
+    assert project.status_code == 201, project.text
+    request = client.post("/api/requests", json={
+        "project_id": project.json()["project"]["project_id"],
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "priority": "Normal",
+    })
+    assert request.status_code == 201, request.text
+    supplier = client.post("/api/suppliers", json={
+        "name": "RFQ Visibility Supplier",
+        "city": "Port Harcourt",
+        "rating": 4.5,
+        "on_time": 95,
+        "status": "Verified",
+        "email": "visibility@supplier.example",
+        "services": "Mechanical equipment and industrial pumps",
+    })
+    assert supplier.status_code == 201, supplier.text
+    request_id = request.json()["id"]
+    supplier_id = supplier.json()["supplier_id"]
+
+    def fake_send(recipient, subject, text_body, html_body):
+        with dashboard_module.connect() as db:
+            invite = db.execute(
+                "SELECT status FROM supplier_rfq_invites WHERE request_id=? AND supplier_id=?",
+                (request_id, supplier_id),
+            ).fetchone()
+        assert recipient == "visibility@supplier.example"
+        assert invite is not None
+        assert invite["status"] == "sending"
+
+    monkeypatch.setattr(supplier_portal, "_send_email", fake_send)
+    dispatched = supplier_portal.dispatch_request_rfq(request_id, "test")
+    assert dispatched["sent_count"] == 1
+    with dashboard_module.connect() as db:
+        invite = db.execute(
+            "SELECT status FROM supplier_rfq_invites WHERE request_id=? AND supplier_id=?",
+            (request_id, supplier_id),
+        ).fetchone()
+    assert invite["status"] == "sent"
