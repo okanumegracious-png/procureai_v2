@@ -209,11 +209,11 @@ def _expire_trial_if_needed(db: sqlite3.Connection, tenant_id: str, now: datetim
     return row
 
 
-def _ensure_trial(tenant_id: str, currency: str) -> sqlite3.Row:
-    now = _now()
+def _ensure_trial(tenant_id: str, currency: str, now: datetime | None = None) -> sqlite3.Row:
+    current = (now or _now()).astimezone(timezone.utc)
     with connect_master() as db:
-        row = create_trial_in_transaction(db, tenant_id, currency, now)
-        return _expire_trial_if_needed(db, tenant_id, now)
+        create_trial_in_transaction(db, tenant_id, currency, current)
+        return _expire_trial_if_needed(db, tenant_id, current)
 
 
 def _subscription_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -235,10 +235,10 @@ def get_subscription_for_tenant(tenant_id: str, currency: str = "NGN") -> dict[s
 
 def consume_invoice_credit(tenant_id: str, at: datetime | None = None) -> dict[str, Any]:
     """Atomically consume one monthly invoice credit for this tenant."""
-    # Keep legacy/default workspaces eligible for their one-time initial trial.
-    # Newly registered workspaces already have this row from registration.
-    _ensure_trial(tenant_id, "NGN")
     now = (at or _now()).astimezone(timezone.utc)
+    # Keep legacy/default workspaces eligible for their one-time initial trial.
+    # Evaluate trial expiry against the same instant used for the usage period.
+    _ensure_trial(tenant_id, "NGN", now)
     month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
     next_month = datetime(now.year + (now.month == 12), 1 if now.month == 12 else now.month + 1, 1, tzinfo=timezone.utc)
     start, end = _iso(month_start), _iso(next_month)
@@ -268,10 +268,18 @@ def consume_invoice_credit(tenant_id: str, at: datetime | None = None) -> dict[s
                 "period_start": start, "period_end": end}
 
 
-def release_invoice_credit(tenant_id: str, at: datetime | None = None) -> None:
-    """Compensate a reserved credit if the operational invoice write fails."""
+def release_invoice_credit(
+    tenant_id: str,
+    at: datetime | None = None,
+    period_start: str | None = None,
+) -> None:
+    """Compensate the exact monthly reservation if the operational invoice write fails.
+
+    Pass the period_start returned by consume_invoice_credit. This avoids leaking
+    a credit when a failed invoice write crosses a UTC month boundary.
+    """
     now = (at or _now()).astimezone(timezone.utc)
-    start = _iso(datetime(now.year, now.month, 1, tzinfo=timezone.utc))
+    start = period_start or _iso(datetime(now.year, now.month, 1, tzinfo=timezone.utc))
     with connect_master() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("""UPDATE billing_usage SET invoices_processed=invoices_processed-1,updated_at=?
