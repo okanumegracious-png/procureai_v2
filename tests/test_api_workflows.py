@@ -501,6 +501,9 @@ def test_project_closure_preserves_and_locks_linked_quotation(authenticated_clie
     assert closed.status_code == 200, closed.text
     assert client.get(f"/api/requests/{request_id}").status_code == 200
     assert client.get(f"/api/quotes/{quote_id}").status_code == 200
+    delete_request = client.delete(f"/api/requests/{request_id}")
+    assert delete_request.status_code == 409
+    assert client.get(f"/api/requests/{request_id}").status_code == 200
 
     update = client.put(f"/api/quotes/{quote_id}", json={
         "supplier_id": supplier.json()["supplier_id"],
