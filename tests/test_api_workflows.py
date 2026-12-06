@@ -637,10 +637,11 @@ def test_authenticated_workspace_sessions_cannot_read_each_others_projects(authe
              hashlib.sha256(second_csrf.encode()).hexdigest(), int(time.time()) + 3600,
              datetime.now(timezone.utc).isoformat(), tenant_id))
 
-    client.cookies.set("procureai_session", second_session)
-    client.cookies.set("procureai_csrf", second_csrf)
-    client.headers.update({"X-CSRF-Token": second_csrf})
-    company_two_projects = client.get("/api/projects")
+    second_cookies = {
+        "procureai_session": second_session,
+        "procureai_csrf": second_csrf,
+    }
+    company_two_projects = client.get("/api/projects", cookies=second_cookies)
     assert company_two_projects.status_code == 200, company_two_projects.text
     assert company_two_projects.json()["projects"] == []
 
@@ -648,13 +649,14 @@ def test_authenticated_workspace_sessions_cannot_read_each_others_projects(authe
         "title": "Company Two Private Project",
         "start_date": "2026-11-25",
         "due_date": "2026-12-25",
-    })
+    }, cookies=second_cookies, headers={"X-CSRF-Token": second_csrf})
     assert second_project.status_code == 201, second_project.text
 
-    client.cookies.set("procureai_session", default_session)
-    client.cookies.set("procureai_csrf", default_csrf)
-    client.headers.update({"X-CSRF-Token": default_csrf})
-    company_one_projects = client.get("/api/projects")
+    default_cookies = {
+        "procureai_session": default_session,
+        "procureai_csrf": default_csrf,
+    }
+    company_one_projects = client.get("/api/projects", cookies=default_cookies)
     assert company_one_projects.status_code == 200, company_one_projects.text
     titles = [item["title"] for item in company_one_projects.json()["projects"]]
     assert titles == ["Company One Private Project"]
@@ -688,9 +690,9 @@ def test_workspace_role_without_permission_policy_is_denied(authenticated_client
              hashlib.sha256(csrf_token.encode()).hexdigest(), int(time.time()) + 3600,
              datetime.now(timezone.utc).isoformat(), tenant_id))
 
-    client.cookies.set("procureai_session", session_token)
-    client.cookies.set("procureai_csrf", csrf_token)
-    client.headers.update({"X-CSRF-Token": csrf_token})
-    response = client.get("/api/dashboard")
+    response = client.get("/api/dashboard", cookies={
+        "procureai_session": session_token,
+        "procureai_csrf": csrf_token,
+    })
     assert response.status_code == 403
     assert "permission policy" in response.json()["detail"]
