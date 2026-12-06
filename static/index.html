@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ProcureAI — Industrial operations workspace</title>
   <link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261130-workspace-identity">
+  <link rel="stylesheet" href="/static/styles.css?v=20261204-customer-intelligence">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
@@ -121,8 +121,9 @@
       <button class="nav-item" data-page="analysis"><span><i class="hgi-stroke hgi-analytics-01" aria-hidden="true"></i></span> Bid analysis</button>
       <button class="nav-item" data-page="orders"><span><i class="hgi-stroke hgi-shopping-bag-01" aria-hidden="true"></i></span> Purchase orders <i id="approvalCount">0</i></button>
       <button class="nav-item" data-page="invoices"><span><i class="hgi-stroke hgi-file-text" aria-hidden="true"></i></span> Invoices</button>
-      <button class="nav-item" data-page="settings"><span><i class="hgi-stroke hgi-settings-01" aria-hidden="true"></i></span> Company setup</button>
       <a class="nav-item" href="/billing"><span><i class="hgi-stroke hgi-credit-card" aria-hidden="true"></i></span> Billing & plan</a>
+      <button class="nav-item" data-page="intelligence"><span><i class="hgi-stroke hgi-analytics-01" aria-hidden="true"></i></span> Data & Intelligence</button>
+      <button class="nav-item" data-page="settings"><span><i class="hgi-stroke hgi-settings-01" aria-hidden="true"></i></span> Company setup</button>
     </nav>
     <div class="sidebar-bottom">
       <div class="rule-card"><span class="rule-icon"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></span><div><b>Built on clear decisions</b><p>AI reads. The math calculates. People approve.</p></div></div>
@@ -199,6 +200,50 @@
       <div class="page-heading"><div><div class="eyebrow">DECISION INTELLIGENCE</div><h1>Bid analysis</h1><p class="subheading">Compare landed cost, delivery and supplier reliability before award.</p></div></div>
       <section class="panel analysis-picker"><div><label for="analysisRequest">Select a purchase request</label><select id="analysisRequest"></select></div><button class="btn btn-primary" id="runAnalysis">Analyse quotations →</button></section>
       <div id="analysisResult" class="analysis-result"><div class="empty-state"><span><i class="hgi-stroke hgi-analytics-01" aria-hidden="true"></i></span><h3>Ready to compare offers</h3><p>Select a purchase request and run the analysis to see a cost breakdown and supplier recommendation.</p></div></div>
+    </section>
+
+    <section class="page" id="page-intelligence">
+      <div class="page-heading">
+        <div><div class="eyebrow">BETA DATA PROGRAMME</div><h1>Data & Intelligence</h1><p class="subheading">Build a trustworthy procurement history today. Predictive price intelligence remains in development until the evidence is ready.</p></div>
+      </div>
+      <section class="intelligence-hero">
+        <div><span class="eyebrow">PROCUREAI PRICE INTELLIGENCE</span><h2>Better decisions start with better procurement records.</h2><p>Every genuine purchase request and supplier quotation helps establish a reliable history of what your organisation buys, what suppliers quote and how procurement outcomes develop.</p></div>
+        <div class="intelligence-beta-state"><span class="intelligence-status-dot"></span><b>Development phase</b><small>Predictive prices are not enabled</small></div>
+      </section>
+      <div class="intelligence-metrics">
+        <article class="panel intelligence-metric"><span>Usable quotation observations</span><strong id="intelligenceObservations">—</strong><small>Structured records in this workspace</small></article>
+        <article class="panel intelligence-metric"><span>Distinct items</span><strong id="intelligenceItems">—</strong><small>Normalized item descriptions</small></article>
+        <article class="panel intelligence-metric"><span>Purchase requests represented</span><strong id="intelligenceRequests">—</strong><small>Requests with usable quotations</small></article>
+        <article class="panel intelligence-metric"><span>Workspace currency</span><strong id="intelligenceCurrency">—</strong><small>From your company profile</small></article>
+      </div>
+      <div class="intelligence-columns">
+        <section class="panel intelligence-panel">
+          <div class="panel-heading"><div><h2>Data quality & readiness</h2><p>Aggregate checks only. Supplier identities and raw quotation records are not displayed here.</p></div><button class="btn btn-ghost" type="button" id="refreshIntelligence">Refresh</button></div>
+          <div id="intelligenceReadiness" class="intelligence-readiness" role="status">Loading workspace data checks…</div>
+          <div class="intelligence-thresholds">
+            <div><b>Baseline evaluation</b><span>20 usable quotes · 5 items · 10 purchase requests</span></div>
+            <div><b>Candidate model evaluation</b><span>50 usable quotes · 10 items · 20 purchase requests</span></div>
+          </div>
+        </section>
+        <section class="panel intelligence-panel">
+          <div class="panel-heading"><div><h2>Contribute to model improvement</h2><p>Your choice is optional and can be changed by a workspace administrator.</p></div></div>
+          <form id="intelligenceConsentForm" class="intelligence-consent-form">
+            <label class="intelligence-consent-choice"><input id="intelligenceConsent" type="checkbox"><span><b>Allow eligible procurement data from this workspace to be considered for future ProcureAI model improvement.</b><small>This is a separate opt-in. Your workspace remains isolated. This beta does not currently pool company records or train a cross-customer model. Any future shared training programme will require documented safeguards and an updated explanation of how data is used.</small></span></label>
+            <p id="intelligenceConsentStatus" class="intelligence-consent-status" role="status" aria-live="polite">Loading your current preference…</p>
+            <button class="btn btn-primary" type="submit" id="saveIntelligenceConsent">Save data preference</button>
+          </form>
+        </section>
+      </div>
+      <section class="panel intelligence-roadmap">
+        <div class="panel-heading"><div><h2>What we're developing</h2><p>These capabilities will be released only after validation against genuine procurement outcomes.</p></div><span class="intelligence-development-label">In development</span></div>
+        <div class="intelligence-roadmap-grid">
+          <div><b>Historical price benchmarks</b><span>Compare a requirement with relevant past purchases.</span></div>
+          <div><b>Quotation outlier detection</b><span>Flag unusual offers for human review.</span></div>
+          <div><b>Expected price ranges</b><span>Estimate ranges only when the evidence supports them.</span></div>
+          <div><b>Cost-saving opportunities</b><span>Surface review opportunities without making award decisions.</span></div>
+        </div>
+        <p class="intelligence-disclaimer">Beta notice: no predictive price, savings or supplier recommendation is currently being generated by this development model. Procurement approvals remain with your team.</p>
+      </section>
     </section>
 
     <section class="page" id="page-settings">
@@ -344,7 +389,7 @@
 </div></div>
 <footer class="app-creator-footer">Created by Gracious - +2348036421877</footer>
 <div class="toast" id="toast"></div>
-<script src="/static/app.js?v=20261130-email-fix"></script>
+<script src="/static/app.js?v=20261204-customer-intelligence"></script>
 <script src="/static/auth.js?v=20261130-workspace-identity"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>
