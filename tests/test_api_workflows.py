@@ -187,6 +187,15 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     invoice_created = client.post(f"/api/orders/{order_id}/invoice")
     assert invoice_created.status_code == 201, invoice_created.text
     invoice_id = invoice_created.json()["invoice_id"]
+
+    duplicate_invoice = client.post(f"/api/orders/{order_id}/invoice")
+    assert duplicate_invoice.status_code == 409
+    with procureai_main.connect_master() as master:
+        usage = master.execute(
+            "SELECT SUM(invoices_processed) FROM billing_usage WHERE tenant_id='default'"
+        ).fetchone()[0]
+    assert usage == 1
+
     invoice_detail = client.get(f"/api/invoices/{invoice_id}")
     assert invoice_detail.status_code == 200
     assert invoice_detail.json()["invoice"]["invoice_status"] == "Unpaid"
@@ -195,6 +204,12 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     invoice_list = client.get("/api/invoices")
     assert invoice_list.status_code == 200
     assert invoice_list.json()["invoices"][0]["status"] == "Paid"
+
+    # A purchase request with a PO and payable invoice must remain in history.
+    delete_request = client.delete(f"/api/requests/{request_id}")
+    assert delete_request.status_code == 409
+    assert client.get(f"/api/invoices/{invoice_id}").status_code == 200
+    assert client.get(f"/api/requests/{request_id}").status_code == 200
 
 
 def test_technical_review_requires_evidence_notes(authenticated_client):
