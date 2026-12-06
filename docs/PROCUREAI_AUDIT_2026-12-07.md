@@ -1,0 +1,49 @@
+# ProcureAI v2 technical and functional audit
+
+**Audit date:** 7 December 2026  
+**Repository:** `okanumegracious-png/procureai_v2`  
+**Working branch:** `feature/ap-saas-foundation`  
+**Pull request:** #97 (draft, open)
+
+## Scope reviewed
+
+The review covered the existing FastAPI procurement routes, tenant database routing, supplier RFQ dispatch and supplier portal, quotation and purchase-order transitions, invoice creation and billing quota helpers, project lifecycle routes, and the related regression tests.
+
+No production environment, production database, live email provider, Bachs account, or Railway staging environment was accessed or changed.
+
+## Fixes committed to PR #97
+
+- **Invoice duplication:** invoice creation now takes a SQLite write lock before checking for an existing invoice and allocating an invoice number. The unique order and invoice-number constraints remain the final safeguards. A concurrent duplicate now returns a conflict instead of creating a second invoice or surfacing an avoidable server error.
+- **Quota compensation:** invoice credit reservations retain their original UTC usage period. If invoice persistence fails after the month changes, the compensation releases the credit from the month in which it was reserved. Trial evaluation and quota-period calculation use the same timestamp.
+- **Purchase-request history:** a purchase request with any linked purchase-order proposal can no longer be hard-deleted. This prevents its order and payable invoice history from becoming orphaned.
+- **Project closure:** project deletion remains a soft removal. Linked purchase requests and quotations remain in the database. Requests were already read-only after closure; quotation creation, editing and deletion are now also blocked for completed or terminated projects.
+- **Quotation ownership:** a quotation cannot be reassigned to another supplier or purchase request during editing, which would otherwise leave project quotation links pointing at the wrong procurement record.
+- **Purchase-order creation:** PO creation paths now serialize the existence check and insert, complementing the unique index on quotation ID. The seller overview endpoint now refuses to send a pending proposal; it can be sent only after the PO is approved.
+- **RFQ email consistency:** the manual quotation-request email path now uses the same configured delivery adapter as supplier-portal RFQs. This removes the separate legacy Gmail/Resend/SMTP implementation that could behave differently from the portal path.
+- **Supplier submissions:** the existing portal implementation uses hash-only invitation tokens, expiry checks, a serialized single-use submission, and duplicate supplier/request checks. A regression test now exercises successful submission and repeat-submission rejection.
+
+## Findings still requiring work or verification
+
+### High priority
+
+1. **Role-based permissions are not implemented.** The workspace user table stores a `role`, but the authenticated request middleware does not load or enforce role permissions. New workspaces currently create their first user as admin, and there is no in-app user/role management workflow. Before adding team roles, define and enforce an explicit permission matrix for admin, procurement, finance and read-only users.
+2. **Supplier invoice intake is missing.** There is no supplier invoice upload/OCR ingestion workflow yet. The existing invoice endpoint creates an internal payable record from an approved PO; it is not an uploaded supplier invoice and does not perform three-way matching against goods received.
+3. **Real RFQ delivery is not verified.** Automated tests can confirm the provider adapter is called and that message content is built correctly, but they cannot prove delivery to a real supplier mailbox. A controlled provider-level test is still required. It must be performed in an explicitly approved non-production environment; no live supplier emails were sent during this audit.
+4. **Latest CI has not run against the audit commits.** The last recorded GitHub Actions success is for the earlier PR head from 2 December. The current audit commits need a fresh full Python compile and regression run before merge. The tests added in this audit are not represented as passing until that run completes.
+
+### Product completeness
+
+- There is currently no project-edit API route. Project details are created with the project and then updated only through the available lifecycle/update routes; a dedicated safe project-edit workflow remains to be designed.
+- The full AP value proposition still requires supplier invoice intake, document extraction, PO-to-invoice matching, goods-received matching, exception handling, and payment-readiness reporting.
+
+## Current safety state
+
+- PR #97 remains a draft and has not been merged.
+- No production code or data was changed.
+- No Railway staging project was created or modified.
+- No Bachs integration work or live payment test was performed. The existing sandbox-only code in PR #97 remains on hold.
+- No real RFQ or PO email was sent as part of this audit.
+
+## Next verification gate
+
+Run the full test suite against the current PR head, review the resulting failures, and resolve them before considering the draft ready for review. Then complete the role-permission design and controlled supplier-email delivery test before any production release.
