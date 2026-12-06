@@ -91,7 +91,6 @@ def test_invoice_credit_can_be_compensated_after_failed_invoice_write(tmp_path, 
 
 def test_failed_invoice_reservation_is_released_from_original_month_after_rollover(tmp_path, monkeypatch):
     connect_master = _master_db(tmp_path, monkeypatch)
-    billing.get_subscription_for_tenant("tenant-a")
     reserved_at = datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)
     reservation = billing.consume_invoice_credit("tenant-a", reserved_at)
     assert reservation["period_start"] == "2026-12-01T00:00:00Z"
