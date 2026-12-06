@@ -498,7 +498,12 @@ def _session_record(token: str):
         return None
     with connect_master() as db:
         return db.execute(
-            "SELECT username,csrf_hash,expires_at,tenant_id FROM auth_sessions WHERE token_hash=? AND expires_at>?",
+            """SELECT s.username,s.csrf_hash,s.expires_at,s.tenant_id,
+                COALESCE(u.role,CASE WHEN s.tenant_id='default' THEN 'admin' ELSE '' END) AS role
+                FROM auth_sessions s
+                LEFT JOIN procureai_workspace_users u
+                  ON u.tenant_id=s.tenant_id AND lower(u.email)=lower(s.username)
+                WHERE s.token_hash=? AND s.expires_at>?""",
             (_token_hash(token), int(time.time())),
         ).fetchone()
 
@@ -604,6 +609,14 @@ async def require_browser_session(request: Request, call_next):
         session = _session_record(request.cookies.get(SESSION_COOKIE, ""))
         if not session:
             return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"Cache-Control": "no-store"})
+        role = str(session["role"] or "").strip().casefold()
+        # Until the product's role/permission matrix is implemented, fail closed:
+        # only explicitly provisioned administrators may use workspace APIs.
+        if role != "admin":
+            return JSONResponse(
+                {"detail": "This workspace role does not yet have an enabled permission policy. Contact your workspace administrator."},
+                status_code=403, headers={"Cache-Control": "no-store"},
+            )
         tenant_id = session["tenant_id"] or "default"
         try:
             tenant_context = set_database_path(_tenant_database_path(tenant_id))
@@ -615,6 +628,7 @@ async def require_browser_session(request: Request, call_next):
         except HTTPException as exc:
             return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control": "no-store"})
         request.state.auth_user = session["username"]
+        request.state.auth_role = role
         request.state.auth_tenant_id = tenant_id
         request.state.auth_company_name = tenant["company_name"]
         if request.method not in ("GET", "HEAD"):
