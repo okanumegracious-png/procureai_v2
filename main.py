@@ -2218,6 +2218,8 @@ def dashboard_update_quote(quote_id: int, payload: DashboardQuotePayload, reques
     with dashboard_module.connect() as db:
         current = db.execute("SELECT * FROM quotes WHERE id=?", (quote_id,)).fetchone()
         if not current: raise HTTPException(status_code=404, detail="Quotation not found")
+        if payload.request_id != current["request_id"] or payload.supplier_id != current["supplier_id"]:
+            raise HTTPException(status_code=409, detail="A quotation cannot be reassigned to another supplier or purchase request. Create a new quotation to preserve project and audit links.")
         if db.execute("SELECT 1 FROM orders WHERE quote_id=? LIMIT 1", (quote_id,)).fetchone():
             raise HTTPException(status_code=409, detail="This quotation already has a purchase-order proposal. It is locked to preserve approval and audit history.")
         current_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
@@ -2276,6 +2278,7 @@ def dashboard_delete_quote(quote_id: int, request: Request):
 def dashboard_create_order_from_analysis(payload: AnalysisPurchaseOrderPayload, request: Request):
     now = datetime.utcnow().isoformat()
     with dashboard_module.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         quote = db.execute("""SELECT q.*, s.name AS supplier_name, s.status AS supplier_status,
             s.rating AS supplier_rating, r.code AS request_code, r.material, r.category,
             r.quantity, r.unit, r.site, r.required_by, r.status AS request_status
@@ -2340,6 +2343,7 @@ def dashboard_create_order_from_analysis(payload: AnalysisPurchaseOrderPayload, 
 @app.post("/api/orders", status_code=201)
 def dashboard_create_order(payload: DashboardOrderPayload, request: Request):
     with dashboard_module.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         req = db.execute("SELECT * FROM requests WHERE id=?", (payload.request_id,)).fetchone()
         quote = db.execute("SELECT * FROM quotes WHERE request_id=? AND supplier_id=? ORDER BY id DESC LIMIT 1",
                            (payload.request_id,payload.supplier_id)).fetchone()
