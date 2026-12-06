@@ -2447,6 +2447,9 @@ def dashboard_create_invoice(order_id: int, request: Request):
     try:
         with dashboard_module.connect() as db:
             _ensure_invoice_table(db)
+            # Serialize invoice existence checks and invoice-number allocation.
+            # The unique order_id constraint remains the final duplicate guard.
+            db.execute("BEGIN IMMEDIATE")
             order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
             if not order:
                 raise HTTPException(status_code=404, detail="Purchase order not found")
@@ -2467,11 +2470,17 @@ def dashboard_create_invoice(order_id: int, request: Request):
             issue_date = date.today()
             due_date = issue_date + timedelta(days=max(0, int(order["payment_days"] or 0)))
             invoice_number = f"INV-{datetime.utcnow():%y%m%d}-{count+1:03d}"
-            cur = db.execute("""INSERT INTO invoices
-                (order_id,invoice_number,issue_date,due_date,status,created_by,created_at,updated_at)
-                VALUES(?,?,?,?,?,?,?,?)""",
-                (order_id,invoice_number,issue_date.isoformat(),due_date.isoformat(),"Unpaid",
-                 getattr(request.state,"auth_user",""),now,now))
+            try:
+                cur = db.execute("""INSERT INTO invoices
+                    (order_id,invoice_number,issue_date,due_date,status,created_by,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                    (order_id,invoice_number,issue_date.isoformat(),due_date.isoformat(),"Unpaid",
+                     getattr(request.state,"auth_user",""),now,now))
+            except sqlite3.IntegrityError:
+                existing = db.execute("SELECT invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+                if existing:
+                    raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+                raise HTTPException(status_code=409, detail="Invoice number conflict. Retry the invoice creation.")
             invoice_id = cur.lastrowid
             db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
