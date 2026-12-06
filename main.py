@@ -1862,12 +1862,23 @@ def dashboard_delete_supplier(supplier_id: int, request: Request):
         current = db.execute("SELECT id,name,city FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
         if not current:
             raise HTTPException(status_code=404, detail="Seller not found")
-        # Preserve procurement history: a supplier with quotations or purchase orders cannot be hard-deleted.
+        # Preserve all supplier history, including invitations that have not
+        # produced a quotation yet.
         quote_count = db.execute("SELECT COUNT(*) FROM quotes WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
-        if quote_count:
-            order_count = db.execute("""SELECT COUNT(*) FROM orders o
-                JOIN quotes q ON q.id=o.quote_id WHERE q.supplier_id=?""", (supplier_id,)).fetchone()[0]
-            raise HTTPException(status_code=409, detail=f"This seller has {quote_count} linked quotation(s) and {order_count} purchase-order record(s). Keep the seller record to preserve procurement history.")
+        order_count = db.execute("SELECT COUNT(*) FROM orders WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
+        invite_count = 0
+        invites_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='supplier_rfq_invites'"
+        ).fetchone()
+        if invites_table:
+            invite_count = db.execute(
+                "SELECT COUNT(*) FROM supplier_rfq_invites WHERE supplier_id=?", (supplier_id,)
+            ).fetchone()[0]
+        if quote_count or order_count or invite_count:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This seller has {quote_count} quotation(s), {order_count} purchase-order record(s), and {invite_count} RFQ invitation(s). Keep the seller record to preserve procurement history.",
+            )
         db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
             entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
