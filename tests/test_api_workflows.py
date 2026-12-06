@@ -425,3 +425,76 @@ def test_bachs_signed_webhook_is_public_without_browser_session(tmp_path, monkey
             headers={"X-Bachs-Signature-V2": f"t={stamp},v1={digest}"})
     assert response.status_code == 200, response.text
     assert response.json()["received"] is True
+
+
+def test_project_closure_preserves_and_locks_linked_quotation(authenticated_client):
+    client = authenticated_client
+    project = client.post("/api/projects", json={
+        "title": "Closed project quotation history",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+        "project_location": "Port Harcourt",
+        "project_category": "Mechanical",
+        "estimated_budget": 500000,
+        "expected_duration_days": 30,
+        "priority": "medium",
+        "planned_purchase_requests": 1,
+    })
+    assert project.status_code == 201, project.text
+    project_id = project.json()["project"]["project_id"]
+    request = client.post("/api/requests", json={
+        "project_id": project_id,
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "priority": "Normal",
+    })
+    assert request.status_code == 201, request.text
+    request_id = request.json()["id"]
+    supplier = client.post("/api/suppliers", json={
+        "name": "Pump Supplier",
+        "city": "Port Harcourt",
+        "rating": 4.5,
+        "on_time": 95,
+        "status": "Verified",
+        "email": "pump@supplier.example",
+        "services": "Industrial pump supply",
+    })
+    assert supplier.status_code == 201, supplier.text
+    quote = client.post("/api/quotes", json={
+        "supplier_id": supplier.json()["supplier_id"],
+        "request_id": request_id,
+        "unit_price": 100000,
+        "freight": 0,
+        "tax_rate": 7.5,
+        "lead_days": 5,
+        "payment_days": 30,
+        "note": "Initial quotation",
+    })
+    assert quote.status_code == 201, quote.text
+    quote_id = quote.json()["id"]
+
+    closed = client.post(f"/api/projects/{project_id}/complete", json={
+        "completion_note": "Project closed for audit test."
+    })
+    assert closed.status_code == 200, closed.text
+    assert client.get(f"/api/requests/{request_id}").status_code == 200
+    assert client.get(f"/api/quotes/{quote_id}").status_code == 200
+
+    update = client.put(f"/api/quotes/{quote_id}", json={
+        "supplier_id": supplier.json()["supplier_id"],
+        "request_id": request_id,
+        "unit_price": 105000,
+        "freight": 0,
+        "tax_rate": 7.5,
+        "lead_days": 5,
+        "payment_days": 30,
+        "note": "Attempted post-closure edit",
+    })
+    assert update.status_code == 409
+    deleted = client.delete(f"/api/quotes/{quote_id}")
+    assert deleted.status_code == 409
+    assert client.get(f"/api/quotes/{quote_id}").status_code == 200
