@@ -36,7 +36,7 @@ No production environment, production database, live email provider, Bachs accou
 - There is currently no project-edit API route. Project details are created with the project and then updated only through the available lifecycle/update routes; a dedicated safe project-edit workflow remains to be designed.
 - The full AP value proposition still requires supplier invoice intake, document extraction, PO-to-invoice matching, goods-received matching, exception handling, and payment-readiness reporting.
 
-## Current safety state
+## Branch and CI status\n\n- The feature branch has been synchronized with the current `main` tree; it is no longer behind `main` and GitHub now reports it as mergeable. The PR itself remains a draft.\n- The latest Vercel preview checks are blocked by the account build-rate limit (`build-rate-limit`). This is an infrastructure limit, not a successful build result.\n- GitHub Actions still has no run for the audit head, so Python compilation and regression tests remain unverified for these commits.\n\n## Current safety state
 
 - PR #97 remains a draft and has not been merged.
 - No production code or data was changed.
