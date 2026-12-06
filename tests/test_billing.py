@@ -89,6 +89,24 @@ def test_invoice_credit_can_be_compensated_after_failed_invoice_write(tmp_path, 
         usage = db.execute("SELECT invoices_processed FROM billing_usage WHERE tenant_id='tenant-a'").fetchone()
     assert usage["invoices_processed"] == 0
 
+def test_failed_invoice_reservation_is_released_from_original_month_after_rollover(tmp_path, monkeypatch):
+    connect_master = _master_db(tmp_path, monkeypatch)
+    billing.get_subscription_for_tenant("tenant-a")
+    reserved_at = datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)
+    reservation = billing.consume_invoice_credit("tenant-a", reserved_at)
+    assert reservation["period_start"] == "2026-12-01T00:00:00Z"
+
+    # The tenant invoice write fails after UTC midnight on the following month.
+    failed_at = datetime(2027, 1, 1, 0, 1, tzinfo=timezone.utc)
+    billing.release_invoice_credit("tenant-a", failed_at, period_start=reservation["period_start"])
+    with connect_master() as db:
+        december = db.execute(
+            "SELECT invoices_processed FROM billing_usage WHERE tenant_id='tenant-a' AND period_start=?",
+            (reservation["period_start"],),
+        ).fetchone()
+    assert december["invoices_processed"] == 0
+
+
 
 
 def test_bachs_signature_v2_accepts_valid_and_rejects_tampered_payload(monkeypatch):
