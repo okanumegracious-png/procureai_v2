@@ -113,7 +113,7 @@ def test_manual_rfq_email_uses_shared_configured_provider(monkeypatch):
         "additional_information": "415V, 3-phase, IP55",
     })
 
-    assert captured["recipients"] == ["buyer@supplier.example"]
+    assert captured["recipients"] == "buyer@supplier.example"
     assert captured["message"]["To"] == "buyer@supplier.example"
     assert "PR-0200" in captured["text"]
     assert "415V" in captured["html"]
