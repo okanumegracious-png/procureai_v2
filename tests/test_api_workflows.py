@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 import app as dashboard_module
 import main as procureai_main
 import procureai_store as shared_store
+import supplier_portal
 
 
 @pytest.fixture
@@ -512,3 +514,72 @@ def test_project_closure_preserves_and_locks_linked_quotation(authenticated_clie
     deleted = client.delete(f"/api/quotes/{quote_id}")
     assert deleted.status_code == 409
     assert client.get(f"/api/quotes/{quote_id}").status_code == 200
+
+
+def test_supplier_portal_submission_is_single_use(authenticated_client):
+    client = authenticated_client
+    project = client.post("/api/projects", json={
+        "title": "Supplier portal submission test",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+        "project_location": "Port Harcourt",
+        "project_category": "Mechanical",
+        "estimated_budget": 500000,
+        "expected_duration_days": 30,
+        "priority": "medium",
+        "planned_purchase_requests": 1,
+    })
+    assert project.status_code == 201, project.text
+    request = client.post("/api/requests", json={
+        "project_id": project.json()["project"]["project_id"],
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "priority": "Normal",
+    })
+    assert request.status_code == 201, request.text
+    supplier = client.post("/api/suppliers", json={
+        "name": "Portal Supplier",
+        "city": "Port Harcourt",
+        "rating": 4.5,
+        "on_time": 95,
+        "status": "Verified",
+        "email": "portal@supplier.example",
+        "services": "Industrial pump supply",
+    })
+    assert supplier.status_code == 201, supplier.text
+
+    token = "single-use-supplier-invitation-token"
+    expires = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    with dashboard_module.connect() as db:
+        supplier_portal.ensure_tables(db)
+        db.execute("""INSERT INTO supplier_rfq_invites
+            (request_id,supplier_id,token_hash,recipient,status,expires_at,created_at)
+            VALUES(?,?,?,?,?,?,?)""", (
+                request.json()["id"], supplier.json()["supplier_id"],
+                supplier_portal._hash(token), "portal@supplier.example",
+                "sent", expires, datetime.now(timezone.utc).isoformat(),
+            ))
+
+    payload = {
+        "unit_price": 125000,
+        "freight": 5000,
+        "tax_rate": 7.5,
+        "lead_days": 7,
+        "payment_days": 30,
+        "validity_days": 30,
+        "technical_response": "Complies with the stated specification.",
+    }
+    submitted = client.post(f"/api/supplier-portal/{token}", json=payload)
+    assert submitted.status_code == 200, submitted.text
+    duplicate = client.post(f"/api/supplier-portal/{token}", json=payload)
+    assert duplicate.status_code == 409
+    with dashboard_module.connect() as db:
+        quote_count = db.execute(
+            "SELECT COUNT(*) FROM quotes WHERE request_id=? AND supplier_id=?",
+            (request.json()["id"], supplier.json()["supplier_id"]),
+        ).fetchone()[0]
+    assert quote_count == 1
