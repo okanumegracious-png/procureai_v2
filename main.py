@@ -2188,8 +2188,16 @@ def dashboard_create_quote(payload: DashboardQuotePayload):
         # Serialize the duplicate check and insert so simultaneous manual submissions
         # cannot create two quotations for the same supplier/request pair.
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM requests WHERE id=?", (payload.request_id,)).fetchone():
+        request_row = db.execute("""SELECT r.status,p.status AS project_status
+            FROM requests r LEFT JOIN project_purchase_requests pr ON pr.request_id=r.id
+            LEFT JOIN projects p ON p.project_id=pr.project_id WHERE r.id=?""",
+            (payload.request_id,)).fetchone()
+        if not request_row:
             raise HTTPException(status_code=404, detail="Purchase request not found")
+        if request_row["status"] != "Open":
+            raise HTTPException(status_code=409, detail="This purchase request is no longer accepting quotations.")
+        if request_row["project_status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
         if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (payload.supplier_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Supplier not found")
         if db.execute("SELECT 1 FROM quotes WHERE request_id=? AND supplier_id=?", (payload.request_id,payload.supplier_id)).fetchone():
@@ -2210,7 +2218,19 @@ def dashboard_update_quote(quote_id: int, payload: DashboardQuotePayload, reques
         if not current: raise HTTPException(status_code=404, detail="Quotation not found")
         if db.execute("SELECT 1 FROM orders WHERE quote_id=? LIMIT 1", (quote_id,)).fetchone():
             raise HTTPException(status_code=409, detail="This quotation already has a purchase-order proposal. It is locked to preserve approval and audit history.")
-        if not db.execute("SELECT 1 FROM requests WHERE id=?", (payload.request_id,)).fetchone(): raise HTTPException(status_code=404, detail="Purchase request not found")
+        current_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (current["request_id"],)).fetchone()
+        if current_project and current_project["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
+        target_request = db.execute("""SELECT r.status,p.status AS project_status FROM requests r
+            LEFT JOIN project_purchase_requests pr ON pr.request_id=r.id
+            LEFT JOIN projects p ON p.project_id=pr.project_id WHERE r.id=?""",
+            (payload.request_id,)).fetchone()
+        if not target_request: raise HTTPException(status_code=404, detail="Purchase request not found")
+        if target_request["status"] != "Open": raise HTTPException(status_code=409, detail="This purchase request is no longer accepting quotations.")
+        if target_request["project_status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
         if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (payload.supplier_id,)).fetchone(): raise HTTPException(status_code=404, detail="Supplier not found")
         duplicate = db.execute("SELECT id FROM quotes WHERE request_id=? AND supplier_id=? AND id<>?", (payload.request_id,payload.supplier_id,quote_id)).fetchone()
         if duplicate: raise HTTPException(status_code=409, detail="This supplier already has another quotation recorded for this purchase request.")
@@ -2234,6 +2254,11 @@ def dashboard_delete_quote(quote_id: int, request: Request):
         if not current: raise HTTPException(status_code=404, detail="Quotation not found")
         if db.execute("SELECT 1 FROM orders WHERE quote_id=? LIMIT 1", (quote_id,)).fetchone():
             raise HTTPException(status_code=409, detail="This quotation has a linked purchase-order proposal and cannot be deleted. Keep it for approval and audit history.")
+        linked_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id IN
+            (SELECT request_id FROM quotes WHERE id=?)""", (quote_id,)).fetchone()
+        if linked_project and linked_project["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
         _ensure_supplier_request_email_table(db)
         email_removed = db.execute("DELETE FROM supplier_request_emails WHERE quote_id=?", (quote_id,)).rowcount
         project_links_removed = db.execute("DELETE FROM project_quotations WHERE quote_id=?", (quote_id,)).rowcount
