@@ -2113,6 +2113,11 @@ def dashboard_delete_request(request_id: int, request: Request):
             raise HTTPException(status_code=404, detail="Purchase request not found")
         quote_count = db.execute("SELECT COUNT(*) FROM quotes WHERE request_id=?", (request_id,)).fetchone()[0]
         order_count = db.execute("SELECT COUNT(*) FROM orders WHERE request_id=?", (request_id,)).fetchone()[0]
+        if order_count:
+            raise HTTPException(
+                status_code=409,
+                detail="This purchase request has a purchase-order record. Keep it for approval, invoice and audit history instead of deleting it.",
+            )
         db.execute("DELETE FROM orders WHERE request_id=?", (request_id,))
         db.execute("DELETE FROM project_quotations WHERE quote_id IN (SELECT id FROM quotes WHERE request_id=?)", (request_id,))
         db.execute("DELETE FROM quotes WHERE request_id=?", (request_id,))
@@ -2558,6 +2563,7 @@ def dashboard_create_invoice(order_id: int, request: Request):
     if not tenant_id:
         raise HTTPException(status_code=401, detail="Authenticated workspace required")
     credit_consumed = False
+    reserved_period_start = None
     try:
         with dashboard_module.connect() as db:
             _ensure_invoice_table(db)
@@ -2572,7 +2578,8 @@ def dashboard_create_invoice(order_id: int, request: Request):
             # The current AP record-creation action is the quota boundary. Reserve
             # before writing; compensate if the tenant DB transaction fails.
             try:
-                consume_invoice_credit(tenant_id)
+                reservation = consume_invoice_credit(tenant_id)
+                reserved_period_start = reservation.get("period_start")
                 credit_consumed = True
             except ValueError as exc:
                 raise HTTPException(status_code=402, detail=str(exc))
@@ -2597,7 +2604,7 @@ def dashboard_create_invoice(order_id: int, request: Request):
         return {"success":True,"invoice_id":invoice_id,"invoice_number":invoice_number,"status":"Unpaid"}
     except Exception:
         if credit_consumed:
-            release_invoice_credit(tenant_id)
+            release_invoice_credit(tenant_id, period_start=reserved_period_start)
         raise
 
 @app.get("/api/invoices/{invoice_id}")
