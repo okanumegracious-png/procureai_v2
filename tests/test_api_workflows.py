@@ -61,7 +61,7 @@ def test_browser_api_requires_session_and_csrf(tmp_path, monkeypatch):
         assert response.status_code == 403
 
 
-def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authenticated_client):
+def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authenticated_client, monkeypatch):
     client = authenticated_client
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/styles.css").status_code == 200
@@ -179,8 +179,22 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     po_created = client.post("/api/orders/from-analysis", json={"quote_id": quote_id})
     assert po_created.status_code == 201, po_created.text
     order_id = po_created.json()["id"]
+
+    seller_mail = {}
+    monkeypatch.setattr(procureai_main, "_send_supplier_po_overview_email",
+        lambda order: seller_mail.update(order))
+    premature_overview = client.post(f"/api/orders/{order_id}/send-overview")
+    assert premature_overview.status_code == 409
+    assert seller_mail == {}
+
     approval = client.post(f"/api/orders/{order_id}/decision", json={"action":"approve","note":"Integration approval"})
     assert approval.status_code == 200, approval.text
+    approved_overview = client.post(f"/api/orders/{order_id}/send-overview")
+    assert approved_overview.status_code == 200, approved_overview.text
+    assert seller_mail["status"] == "Approved"
+    repeated_overview = client.post(f"/api/orders/{order_id}/send-overview")
+    assert repeated_overview.status_code == 200
+    assert repeated_overview.json()["already_sent"] is True
     project_after_approval = client.get(f"/api/projects/{project_id}/overview").json()["project"]
     assert next(item for item in project_after_approval["milestones"] if item["key"] == "po_award")["completed"] is True
 
