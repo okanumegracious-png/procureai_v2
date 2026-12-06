@@ -181,6 +181,8 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     po_created = client.post("/api/orders/from-analysis", json={"quote_id": quote_id})
     assert po_created.status_code == 201, po_created.text
     order_id = po_created.json()["id"]
+    duplicate_po = client.post("/api/orders/from-analysis", json={"quote_id": quote_id})
+    assert duplicate_po.status_code == 409
 
     seller_mail = {}
     monkeypatch.setattr(procureai_main, "_send_supplier_po_overview_email",
