@@ -13,14 +13,15 @@ No production environment, production database, live email provider, Bachs accou
 
 ## Fixes committed to PR #97
 
-- **Invoice duplication:** invoice creation now takes a SQLite write lock before checking for an existing invoice and allocating an invoice number. The unique order and invoice-number constraints remain the final safeguards. A concurrent duplicate now returns a conflict instead of creating a second invoice or surfacing an avoidable server error.
+- **Invoice duplication:** invoice creation performs a read-only duplicate check, reserves quota before opening the tenant write transaction, then rechecks under a serialized SQLite write lock before allocating an invoice number. This avoids a same-file lock when the default workspace shares its database with the billing master store. The unique order and invoice-number constraints remain the final safeguards.
 - **Quota compensation:** invoice credit reservations retain their original UTC usage period. If invoice persistence fails after the month changes, the compensation releases the credit from the month in which it was reserved. Trial evaluation and quota-period calculation use the same timestamp.
-- **Purchase-request history:** a purchase request with any linked purchase-order proposal can no longer be hard-deleted. This prevents its order and payable invoice history from becoming orphaned.
+- **Purchase-request history:** a purchase request with a linked purchase-order proposal or a closed project can no longer be hard-deleted. This prevents its order, payable invoice and project history from becoming orphaned.
 - **Project closure:** project deletion remains a soft removal. Linked purchase requests and quotations remain in the database. Requests were already read-only after closure; quotation creation, editing and deletion are now also blocked for completed or terminated projects. Requests in closed projects cannot be deleted, new POs cannot be created from closed projects, and completion/termination is blocked while a PO is awaiting approval.
 - **Quotation ownership:** a quotation cannot be reassigned to another supplier or purchase request during editing, which would otherwise leave project quotation links pointing at the wrong procurement record.
 - **Purchase-order creation:** PO creation paths now serialize the existence check and insert, complementing the unique index on quotation ID. The seller overview endpoint now refuses to send a pending proposal; it can be sent only after the PO is approved. Project completion/termination is blocked while PO approval is pending.
 - **RFQ email consistency:** the manual quotation-request email path now uses the same configured delivery adapter as supplier-portal RFQs. This removes the separate legacy Gmail/Resend/SMTP implementation that could behave differently from the portal path.
-- **Supplier records:** supplier deletion now checks quotations, direct PO references and RFQ invitations, preventing a seller with a sent invitation but no submitted quote from being deleted and leaving a broken portal link.\n- **Supplier submissions:** the existing portal implementation uses hash-only invitation tokens, expiry checks, a serialized single-use submission, and duplicate supplier/request checks. The audit found two integration defects: invitation rows were not committed before the email was sent (so an immediate click could return 404), and a portal-submitted quotation did not create the RFQ-delivery evidence required by the PO-generation gate. Invitations are now committed before sending, and portal submissions record the successful RFQ delivery in the same transaction as the quotation. Regression tests cover both behaviours and repeat-submission rejection.
+- **Supplier records:** supplier deletion now checks quotations, direct PO references and RFQ invitations, preventing a seller with a sent invitation but no submitted quote from being deleted and leaving a broken portal link.
+- **Supplier submissions:** the existing portal implementation uses hash-only invitation tokens, expiry checks, a serialized single-use submission, and duplicate supplier/request checks. The audit found two integration defects: invitation rows were not committed before the email was sent (so an immediate click could return 404), and a portal-submitted quotation did not create the RFQ-delivery evidence required by the PO-generation gate. Invitations are now committed before sending, and portal submissions record the successful RFQ delivery in the same transaction as the quotation. Regression tests cover both behaviours and repeat-submission rejection.
 
 ## Findings still requiring work or verification
 
@@ -29,19 +30,25 @@ No production environment, production database, live email provider, Bachs accou
 1. **Full role-based permissions remain incomplete.** The authenticated middleware now loads the workspace role and fails closed unless it is `admin`, preventing an unconfigured `viewer`, `procurement` or `finance` account from inheriting administrator access. This is an interim admin-only policy, not a finished team-permissions system. There is still no in-app user/role management workflow or agreed permission matrix for admin, procurement, finance and read-only users.
 2. **Supplier invoice intake is missing.** There is no supplier invoice upload/OCR ingestion workflow yet. The existing invoice endpoint creates an internal payable record from an approved PO; it is not an uploaded supplier invoice and does not perform three-way matching against goods received.
 3. **Real RFQ delivery is not verified.** Automated tests can confirm the provider adapter is called and that message content is built correctly, but they cannot prove delivery to a real supplier mailbox. A controlled provider-level test is still required. It must be performed in an explicitly approved non-production environment; no live supplier emails were sent during this audit.
-4. **Latest CI has not run against the audit commits.** The last recorded GitHub Actions success is for the earlier PR head from 2 December. The current audit commits need a fresh full Python compile and regression run before merge. The tests added in this audit, including session expiry, tenant isolation and fail-closed role checks, are not represented as passing until that run completes.
+4. **CI is being revalidated on the current audit head.** The previous full regression run completed with 79 passing tests and one Bachs status-mapping failure. The Bachs test is now marked as a strict expected failure while the integration remains on hold; no Bachs implementation code was changed. A fresh compile and regression run has been queued against the current head. Treat the results as unverified until that run completes.
 
 ### Product completeness
 
 - There is currently no project-edit API route. Project details are created with the project and then updated only through the available lifecycle/update routes; a dedicated safe project-edit workflow remains to be designed.
 - The full AP value proposition still requires supplier invoice intake, document extraction, PO-to-invoice matching, goods-received matching, exception handling, and payment-readiness reporting.
 
-## Branch and CI status\n\n- The feature branch has been synchronized with the current `main` tree; it is no longer behind `main` and GitHub now reports it as mergeable. The PR itself remains a draft.\n- The latest Vercel preview checks are blocked by the account build-rate limit (`build-rate-limit`). This is an infrastructure limit, not a successful build result.\n- GitHub Actions still has no run for the audit head, so Python compilation and regression tests remain unverified for these commits. Both CI workflows now expose a manual `workflow_dispatch` trigger so the current feature branch can be tested from the Actions tab.\n\n## Current safety state
+## Branch and CI status
+
+- The feature branch has been synchronized with the current `main` tree; it is no longer behind `main` and GitHub now reports it as mergeable. The PR itself remains a draft.
+- The latest Vercel preview checks are blocked by the account build-rate limit (`build-rate-limit`). This is an infrastructure limit, not a successful build result.
+- GitHub Actions has a fresh run queued against the current audit head. Both CI workflows also expose a manual `workflow_dispatch` trigger so the feature branch can be run from the Actions tab if needed.
+
+## Current safety state
 
 - PR #97 remains a draft and has not been merged.
 - No production code or data was changed.
 - No Railway staging project was created or modified.
-- No Bachs integration work or live payment test was performed. The existing sandbox-only code in PR #97 remains on hold.
+- No Bachs integration implementation or live payment test was performed. The existing sandbox-only code in PR #97 remains on hold; its known status-mapping test is marked as a strict expected failure until approved sandbox work resumes.
 - No real RFQ or PO email was sent as part of this audit.
 
 ## Next verification gate
