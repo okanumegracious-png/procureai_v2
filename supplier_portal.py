@@ -145,6 +145,7 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
     sent, skipped, failed = [], [], []
     with dashboard_module.connect() as db:
         ensure_tables(db)
+        db.execute("BEGIN IMMEDIATE")
         req=db.execute("SELECT * FROM requests WHERE id=?",(request_id,)).fetchone()
         if not req:
             raise HTTPException(status_code=404,detail="Purchase request not found.")
@@ -169,7 +170,7 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                             skipped.append(supplier["name"]); continue
                     except (TypeError,ValueError):
                         skipped.append(supplier["name"]); continue
-                if state=="sending" and not retry_failed:
+                if state=="sending":
                     try:
                         started=datetime.fromisoformat(existing["created_at"].replace("Z","+00:00")).timestamp()
                         if started>time.time()-600:
