@@ -1987,6 +1987,11 @@ def dashboard_delete_request(request_id: int, request: Request):
         if not row:
             raise HTTPException(status_code=404, detail="Purchase request not found")
         quote_count = db.execute("SELECT COUNT(*) FROM quotes WHERE request_id=?", (request_id,)).fetchone()[0]
+        linked_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (request_id,)).fetchone()
+        if linked_project and linked_project["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Keep its purchase requests and quotations for project history.")
         order_count = db.execute("SELECT COUNT(*) FROM orders WHERE request_id=?", (request_id,)).fetchone()[0]
         if order_count:
             raise HTTPException(
