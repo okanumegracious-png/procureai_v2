@@ -658,3 +658,39 @@ def test_authenticated_workspace_sessions_cannot_read_each_others_projects(authe
     assert company_one_projects.status_code == 200, company_one_projects.text
     titles = [item["title"] for item in company_one_projects.json()["projects"]]
     assert titles == ["Company One Private Project"]
+
+
+def test_workspace_role_without_permission_policy_is_denied(authenticated_client):
+    client = authenticated_client
+    tenant_id = "org_viewer_role_test"
+    workspace_path = procureai_main._workspace_directory() / f"{tenant_id}.sqlite3"
+    procureai_main._initialize_workspace_database(workspace_path, {
+        "company_name": "Viewer Workspace Ltd",
+        "registration_number": "RC 333333",
+        "industry": "Engineering",
+        "currency": "NGN",
+    })
+    session_token = "test-session-for-viewer"
+    csrf_token = "test-csrf-for-viewer"
+    with procureai_main.connect_master() as master:
+        master.execute("""INSERT INTO procureai_tenants
+            (tenant_id,company_name,database_path,status,created_at)
+            VALUES(?,?,?,'active',?)""",
+            (tenant_id, "Viewer Workspace Ltd", str(workspace_path), datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO procureai_workspace_users
+            (tenant_id,email,full_name,role,created_at) VALUES(?,?,?,?,?)""",
+            (tenant_id, "viewer@workspace.example", "Read Only User", "viewer",
+             datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO auth_sessions
+            (token_hash,username,csrf_hash,expires_at,created_at,tenant_id)
+            VALUES(?,?,?,?,?,?)""",
+            (procureai_main._token_hash(session_token), "viewer@workspace.example",
+             hashlib.sha256(csrf_token.encode()).hexdigest(), int(time.time()) + 3600,
+             datetime.now(timezone.utc).isoformat(), tenant_id))
+
+    client.cookies.set("procureai_session", session_token)
+    client.cookies.set("procureai_csrf", csrf_token)
+    client.headers.update({"X-CSRF-Token": csrf_token})
+    response = client.get("/api/dashboard")
+    assert response.status_code == 403
+    assert "permission policy" in response.json()["detail"]
