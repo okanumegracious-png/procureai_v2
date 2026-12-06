@@ -184,6 +184,11 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     duplicate_po = client.post("/api/orders/from-analysis", json={"quote_id": quote_id})
     assert duplicate_po.status_code == 409
 
+    close_with_pending_po = client.post(f"/api/projects/{project_id}/complete", json={
+        "completion_note": "Must not close while PO approval is pending."
+    })
+    assert close_with_pending_po.status_code == 409
+
     seller_mail = {}
     monkeypatch.setattr(procureai_main, "_send_supplier_po_overview_email",
         lambda order: seller_mail.update(order))
