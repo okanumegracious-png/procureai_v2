@@ -6,17 +6,33 @@
   const loginError = document.getElementById("loginError");
   const loginForm = document.getElementById("loginForm");
   const loginButton = loginForm?.querySelector('button[type="submit"]');
+  const registerForm = document.getElementById("registerForm");
+  const loginSwitch = document.getElementById("loginSwitch");
+  const showRegisterBtn = document.getElementById("showRegisterBtn");
+  const backToLoginBtn = document.getElementById("backToLoginBtn");
+  let currentSession = null;
+
+  const showRegisterPanel = show => {
+    document.querySelectorAll(".login-card:not(.login-register-card)").forEach(card => { card.hidden = show; });
+    if (registerForm) registerForm.hidden = !show;
+    if (loginSwitch) loginSwitch.hidden = show;
+    if (loginError) loginError.textContent = "";
+    window.scrollTo(0, 0);
+    if (show) registerForm?.querySelector('input[name="company_name"]')?.focus();
+  };
 
   const showLogin = message => {
     if (loginScreen) loginScreen.hidden = false;
     if (onboardingScreen) onboardingScreen.hidden = true;
     if (appShell) appShell.hidden = true;
+    showRegisterPanel(false);
     if (loginError) loginError.textContent = message || "";
   };
   const showOnboarding = session => {
     if (loginScreen) loginScreen.hidden = true;
     if (onboardingScreen) onboardingScreen.hidden = false;
     if (appShell) appShell.hidden = true;
+    window.scrollTo(0, 0);
     const companyName = String(session?.company_name || "").trim();
     const registrationNumber = String(session?.registration_number || "").trim();
     const nameNode = document.getElementById("workspaceCompanyName");
@@ -35,20 +51,28 @@
     if (loginScreen) loginScreen.hidden = true;
     if (onboardingScreen) onboardingScreen.hidden = true;
     if (appShell) appShell.hidden = false;
+    window.scrollTo(0, 0);
   };
+  const onboardingSeenKey = () => "procureai:onboarding-seen:" + (currentSession?.tenant_id || "default");
   const loadWorkspace = async () => {
     const response = await fetch("/api/auth/me", {credentials:"same-origin",cache:"no-store"});
     if (!response.ok) { showLogin(); return false; }
     const session = await response.json();
     if (!session?.authenticated) { showLogin(); return false; }
+    currentSession = session;
+    let seen = false;
+    try { seen = window.localStorage.getItem(onboardingSeenKey()) === "1"; } catch (error) { seen = false; }
+    if (seen) { await enterWorkspace(); return true; }
     showOnboarding(session);
     return true;
   };
   const enterWorkspace = async () => {
+    try { window.localStorage.setItem(onboardingSeenKey(), "1"); } catch (error) { /* storage may be unavailable */ }
     showWorkspace();
     try {
-      if (typeof fetchDashboard === "function") await fetchDashboard();
+      // Load the company currency before rendering money values.
       if (typeof loadCompanyProfile === "function") await loadCompanyProfile();
+      if (typeof fetchDashboard === "function") await fetchDashboard();
       if (typeof loadDatabaseBackups === "function") await loadDatabaseBackups();
     } catch (error) {
       console.error("Workspace data could not be loaded:", error);
@@ -57,6 +81,10 @@
   };
   window.procureaiShowLogin = showLogin;
   document.getElementById("enterWorkspaceBtn")?.addEventListener("click", enterWorkspace);
+  document.getElementById("topEnterWorkspaceBtn")?.addEventListener("click", enterWorkspace);
+  document.getElementById("workspaceHomeBtn")?.addEventListener("click", () => {
+    if (currentSession) showOnboarding(currentSession);
+  });
 
   loginForm?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -117,6 +145,12 @@
   document.getElementById("magicLoginForm")?.addEventListener("submit", event => {
     event.preventDefault();
     submitMagicRequest(event.currentTarget, "signin", "magicLoginStatus", "Email me a sign-in link");
+  });
+  showRegisterBtn?.addEventListener("click", () => showRegisterPanel(true));
+  backToLoginBtn?.addEventListener("click", () => showRegisterPanel(false));
+  registerForm?.addEventListener("submit", event => {
+    event.preventDefault();
+    submitMagicRequest(registerForm, "register", "registerStatus", "Start 14-day trial");
   });
   document.getElementById("registerCompanyForm")?.addEventListener("submit", event => {
     event.preventDefault();

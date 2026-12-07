@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ProcureAI — Industrial operations workspace</title>
   <link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261204-customer-intelligence">
+  <link rel="stylesheet" href="/static/styles.css?v=20261207-signup-dialogs">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
@@ -30,13 +30,26 @@
     <p class="auth-form-status" id="magicLoginStatus" role="status" aria-live="polite"></p>
     <button class="btn btn-ghost login-submit" type="submit">Email me a sign-in link</button>
   </form>
+  <form class="login-card login-register-card" id="registerForm" hidden>
+    <span class="eyebrow">NEW COMPANY WORKSPACE</span>
+    <h2>Create your workspace</h2>
+    <p>Start a 14-day Professional trial. We’ll email a secure link to verify your address and set up your company workspace.</p>
+    <label>Company / organisation name<input name="company_name" required minlength="2" maxlength="200" autocomplete="organization" placeholder="e.g. Acme Industrial Services Ltd"></label>
+    <label>Your name<input name="full_name" maxlength="160" autocomplete="name" placeholder="Full name"></label>
+    <label>Work email<input type="email" name="email" required autocomplete="email" placeholder="name@company.com"></label>
+    <label>Currency<select name="currency"><option value="NGN">NGN — Naira</option><option value="USD">USD — US Dollar</option><option value="GBP">GBP — Pound</option><option value="EUR">EUR — Euro</option></select></label>
+    <p class="auth-form-status" id="registerStatus" role="status" aria-live="polite"></p>
+    <button class="btn btn-primary login-submit" type="submit">Start 14-day trial</button>
+    <button class="login-back" type="button" id="backToLoginBtn">Back to sign in</button>
+  </form>
+  <p class="login-switch" id="loginSwitch">New to ProcureAI? <button type="button" id="showRegisterBtn">Create a workspace</button></p>
 </section>
 
 <section class="onboarding-screen" id="onboardingScreen" hidden>
   <div class="onboarding-shell">
     <header class="onboarding-topbar">
       <a class="onboarding-brand onboarding-mark-only" href="#" aria-label="ProcureAI home"><span class="brand-mark">P</span></a>
-      <div class="onboarding-session"><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
+      <div class="onboarding-session"><button type="button" class="btn btn-primary onboarding-enter-top" id="topEnterWorkspaceBtn">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
     </header>
 
     <section class="onboarding-hero">
@@ -130,24 +143,25 @@
       <div class="user-row"><div class="avatar">GO</div><div><b>Workspace administrator</b><small>Administrator</small></div><span class="dots">•••</span></div>
     </div>
   </aside>
+  <div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
 
   <main class="main">
     <header class="topbar">
-      <button class="mobile-menu" id="mobileMenu" aria-label="Open menu"><i class="hgi-stroke hgi-menu-01" aria-hidden="true"></i></button>
+      <button class="mobile-menu" id="mobileMenu" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><i class="hgi-stroke hgi-menu-01" aria-hidden="true"></i></button>
       <div class="crumb">Workspace <span>/</span> <b id="crumbTitle">Overview</b></div>
       <div class="top-actions"><span class="live-dot"></span><span class="system-label">Private workspace</span><button class="btn btn-install" id="installAppBtn" type="button" hidden><span aria-hidden="true"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i></span> Install app</button><button class="signout-btn" id="logoutBtn" type="button">Sign out</button><div class="top-avatar">GO</div></div>
     </header>
 
     <section class="page active" id="page-overview">
       <div class="page-heading">
-        <div><div class="eyebrow">TUESDAY, <span id="today"></span></div><h1>Operations overview</h1><p class="subheading">A live view of your organisation’s projects, procurement and operational decisions.</p></div>
+        <div><div class="eyebrow"><span id="today"></span></div><h1>Operations overview</h1><p class="subheading">A live view of your organisation’s projects, procurement and operational decisions.</p></div>
         <button class="btn btn-primary" data-modal="requestModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> New purchase request</button>
       </div>
       <div class="metric-grid">
         <button type="button" class="metric metric-action" data-metric-page="requests" data-metric-filter="Open" aria-label="View open purchase requests"><span class="metric-top"><span>Open requests</span><span class="metric-icon blue"><i class="hgi-stroke hgi-file-text" aria-hidden="true"></i></span></span><strong id="mRequests">—</strong><small><span class="positive">●</span> Requiring procurement action · View requests</small></button>
         <button type="button" class="metric metric-action" data-metric-page="suppliers" data-metric-filter="Active" aria-label="View active suppliers"><span class="metric-top"><span>Active suppliers</span><span class="metric-icon purple"><i class="hgi-stroke hgi-users" aria-hidden="true"></i></span></span><strong id="mSuppliers">—</strong><small>Across your supplier network · View suppliers</small></button>
         <button type="button" class="metric metric-action" data-metric-page="orders" data-metric-filter="Pending approval" aria-label="View purchase orders awaiting approval"><span class="metric-top"><span>Awaiting approval</span><span class="metric-icon amber"><i class="hgi-stroke hgi-clock-01" aria-hidden="true"></i></span></span><strong id="mApprovals">—</strong><small>Human decision required · Review approvals</small></button>
-        <button type="button" class="metric metric-action" data-metric-page="orders" data-metric-filter="Approved" aria-label="View approved purchase orders"><span class="metric-top"><span>Approved spend</span><span class="metric-icon green">₦</span></span><strong id="mSpend">₦0</strong><small>Approved purchase orders · View orders</small></button>
+        <button type="button" class="metric metric-action" data-metric-page="orders" data-metric-filter="Approved" aria-label="View approved purchase orders"><span class="metric-top"><span>Approved spend</span><span class="metric-icon green" data-currency-symbol>₦</span></span><strong id="mSpend"><span data-currency-symbol>₦</span>0</strong><small>Approved purchase orders · View orders</small></button>
       </div>
       <section class="project-trends-panel" id="projectTrendsPanel"><div class="project-loading">Loading project completion trends…</div></section>
       <div class="content-grid">
@@ -248,6 +262,7 @@
 
     <section class="page" id="page-settings">
       <div class="page-heading"><div><div class="eyebrow">ADMINISTRATION</div><h1>Company setup</h1><p class="subheading">Enter your organisation details and operating scope. ProcureAI will use this configuration for your workspace.</p></div></div>
+      <div class="setup-workspace-row"><div><b>Workspace home</b><span>Review your company workspace or set up another organisation.</span></div><button type="button" class="btn btn-ghost" id="workspaceHomeBtn">Open workspace home</button></div>
       <div class="setup-layout">
         <section class="setup-intro"><div class="setup-icon"><i class="hgi-stroke hgi-settings-01" aria-hidden="true"></i></div><div><span class="eyebrow">WORKSPACE PROFILE</span><h2>Make ProcureAI understand your business.</h2><p>These details shape supplier categories, procurement requests and the way your team describes its work. You can update them at any time.</p></div><div class="setup-note"><b>Administrator settings</b><span>Changes are saved to your shared workspace.</span></div></section>
         <section class="panel setup-panel"><form id="companyProfileForm" class="setup-form">
@@ -286,7 +301,7 @@
     <label>Assigned procurement lead<input name="procurement_lead" maxlength="160" placeholder="Responsible lead"></label>
     <label class="wide">Project location<input name="project_location" required maxlength="240" placeholder="e.g. Oyigbo, Rivers State"></label>
     <label>Project category<input name="project_category" required maxlength="120" placeholder="e.g. Electrical / Engineering"></label>
-    <label>Estimated budget (₦)<input name="estimated_budget" type="number" min="0" step="0.01" required placeholder="e.g. 8500000"></label>
+    <label>Estimated budget (<span data-currency-symbol>₦</span>)<input name="estimated_budget" type="number" min="0" step="0.01" required placeholder="e.g. 8500000"></label>
     <label>Expected duration (days)<input name="expected_duration_days" type="number" min="1" max="3650" value="30" required></label>
     <label>Priority<select name="priority" required><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
     <label>Project status<select name="status" required><option value="active" selected>Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
@@ -355,15 +370,15 @@
 <section class="quote-magic-panel wide" aria-labelledby="quoteMagicTitle">
   <div class="quote-magic-heading"><div><span class="quote-magic-icon" aria-hidden="true"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></span><div><strong id="quoteMagicTitle">Magic quote extraction</strong><p>Paste the supplier's WhatsApp or email response. ProcureAI will identify the commercial details it recognises.</p></div></div><span class="quote-magic-tag">No external AI API</span></div>
   <label for="quoteSourceMessage">Supplier's original message</label>
-  <textarea id="quoteSourceMessage" name="source_message" rows="4" maxlength="12000" placeholder="Example: I can supply 15,000kg of T10 at ₦780 per kg. Delivery in 4 days. Transport is ₦45,000. Payment is 70% upfront."></textarea>
+  <textarea id="quoteSourceMessage" name="source_message" rows="4" maxlength="12000" placeholder="Example: I can supply 15,000kg of T10 at 780 per kg. Delivery in 4 days. Transport is 45,000. Payment is 70% upfront."></textarea>
   <div class="quote-magic-actions"><span id="quoteParseStatus" role="status" aria-live="polite">Review all extracted values before saving.</span><button type="button" class="btn btn-secondary" id="parseQuoteMessage"><i class="hgi-stroke hgi-magic-wand-01" aria-hidden="true"></i> Parse message</button></div>
   <div id="quoteParseReview" class="quote-parse-review" hidden></div>
   <label id="quoteExtractedLineItemLabel" class="quote-extracted-line-label" hidden>Supplier message contains multiple priced items — choose the line matching this purchase request<select id="quoteExtractedLineItem" aria-label="Choose extracted quotation line item"></select></label>
 </section>
 <label class="wide">Purchase request<select name="request_id" id="quoteRequest" required></select></label>
 <label class="wide">Supplier<select name="supplier_id" id="quoteSupplier" required></select></label>
-<label>Unit price (₦)<input name="unit_price" type="number" min="0.01" step="0.01" required></label>
-<label>Freight (₦)<input name="freight" type="number" min="0" step="0.01" value="0" required></label>
+<label>Unit price (<span data-currency-symbol>₦</span>)<input name="unit_price" type="number" min="0.01" step="0.01" required></label>
+<label>Freight (<span data-currency-symbol>₦</span>)<input name="freight" type="number" min="0" step="0.01" value="0" required></label>
 <label>Tax (%)<input name="tax_rate" type="number" min="0" max="100" step="0.01" value="7.5" required></label>
 <label>Lead time (days)<input name="lead_days" type="number" min="0" value="7" required></label>
 <label>Payment terms (days)<input name="payment_days" type="number" min="0" value="30" required></label>
@@ -388,8 +403,8 @@
 <div class="form-actions po-preview-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="confirmGeneratePo" disabled>Generate PO proposal</button></div>
 </div></div>
 <footer class="app-creator-footer">Created by Gracious - +2348036421877</footer>
-<div class="toast" id="toast"></div>
-<script src="/static/app.js?v=20261204-customer-intelligence"></script>
-<script src="/static/auth.js?v=20261130-workspace-identity"></script>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js?v=20261207-signup-dialogs"></script>
+<script src="/static/auth.js?v=20261207-signup-dialogs"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>

@@ -33,6 +33,19 @@ function showApp() {
   if (onboarding) onboarding.hidden = true;
   document.getElementById("appShell").hidden = false;
 }
+const CURRENCY_SYMBOLS = { NGN: "₦", USD: "$", GBP: "£", EUR: "€" };
+const CURRENCY_LOCALES = { NGN: "en-NG", USD: "en-US", GBP: "en-GB", EUR: "de-DE" };
+let workspaceCurrency = "NGN";
+function currencySymbol(code = workspaceCurrency) { return CURRENCY_SYMBOLS[code] || code; }
+function currencyLocale() { return CURRENCY_LOCALES[workspaceCurrency] || "en-NG"; }
+function setWorkspaceCurrency(code) {
+  const next = String(code || "NGN").toUpperCase();
+  workspaceCurrency = CURRENCY_SYMBOLS[next] ? next : "NGN";
+  document.querySelectorAll("[data-currency-symbol]").forEach(node => { node.textContent = currencySymbol(); });
+  document.querySelectorAll("[data-currency-code]").forEach(node => { node.textContent = workspaceCurrency; });
+  if (dashboardData && dashboardData.metrics && typeof renderDashboard === "function") renderDashboard();
+}
+
 let currentPage = "overview";
 let dashboardData = {};
 let quoteRecords = [];
@@ -59,7 +72,7 @@ document.querySelectorAll(".nav-item").forEach(btn => {
       document.getElementById("projectsListView").hidden = false;
       loadProjects();
     }
-    if (window.innerWidth < 800) document.getElementById("sidebar").classList.remove("open");
+    if (window.innerWidth < 800) setSidebarOpen(false);
   });
 });
 document.querySelectorAll("[data-goto]").forEach(btn => {
@@ -81,9 +94,21 @@ document.querySelectorAll("[data-metric-page]").forEach(card => {
     }
   });
 });
-document.getElementById("mobileMenu").addEventListener("click", () => {
-  document.getElementById("sidebar").classList.toggle("open");
+const sidebar = document.getElementById("sidebar");
+const sidebarScrim = document.getElementById("sidebarScrim");
+const mobileMenuButton = document.getElementById("mobileMenu");
+function setSidebarOpen(open) {
+  sidebar.classList.toggle("open", open);
+  if (sidebarScrim) sidebarScrim.classList.toggle("open", open);
+  document.body.classList.toggle("nav-open", open);
+  if (mobileMenuButton) { mobileMenuButton.setAttribute("aria-expanded", String(open)); mobileMenuButton.setAttribute("aria-label", open ? "Close menu" : "Open menu"); }
+}
+mobileMenuButton?.addEventListener("click", () => setSidebarOpen(!sidebar.classList.contains("open")));
+sidebarScrim?.addEventListener("click", () => setSidebarOpen(false));
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && sidebar.classList.contains("open") && !document.querySelector(".modal-backdrop.open")) setSidebarOpen(false);
 });
+window.addEventListener("resize", () => { if (window.innerWidth > 800) setSidebarOpen(false); });
 document.getElementById("projectStatusFilter").addEventListener("change", renderProjectCards);
 document.getElementById("projectCards").addEventListener("click", async event => {
   const create = event.target.closest('[data-modal="projectModal"]');
@@ -485,7 +510,7 @@ ${project.status === "completed" ? `<div class="project-closure-notice"><b>Proje
       <div class="project-intake-grid">
         <div><span>Location</span><b>${escapeHtml(project.project_location || "Not provided")}</b></div>
         <div><span>Category</span><b>${escapeHtml(project.project_category || "Not provided")}</b></div>
-        <div><span>Estimated budget</span><b>${Number(project.estimated_budget || 0).toLocaleString("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:0})}</b></div>
+        <div><span>Estimated budget</span><b>${currencySymbol()}${Number(project.estimated_budget || 0).toLocaleString(currencyLocale(),{maximumFractionDigits:0})}</b></div>
         <div><span>Expected duration</span><b>${Number(project.expected_duration_days || 0)} days</b></div>
         <div><span>Priority</span><b>${escapeHtml((project.priority || "medium").toUpperCase())}</b></div>
         <div><span>Status</span><b>${escapeHtml((project.status || "active").replace("_"," ").toUpperCase())}</b></div>
@@ -655,7 +680,8 @@ async function loadProjectQuotationOptions(projectId) {
 }
 
 function formatMoney(val) {
-  return "₦" + Number(val).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const number = Number(val);
+  return currencySymbol() + (Number.isFinite(number) ? number : 0).toLocaleString(currencyLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -696,12 +722,12 @@ function exportPdf(type) {
   const popup = window.open("", "_blank"); if (!popup) return showToast("Allow pop-ups to create the PDF report.", true);
   const titles = {requests:"Purchase Requests",suppliers:"Seller Directory",quotes:"Received Quotations",orders:"Purchase Orders"};
   const title = titles[type] || "ProcureAI Report";
-  const labels = {code:"Request / PO reference",material:"Material / item",category:"Category",quantity:"Quantity",unit:"Unit",site:"Delivery location / site",required_by:"Required delivery date",priority:"Priority",status:"Status",name:"Supplier name",city:"City",email:"Email address",phone:"Phone number",website:"Website",address:"Business address",services:"Services / capabilities",rating:"Supplier rating",on_time:"On-time delivery (%)",supplier:"Supplier",request_code:"Request reference",unit_price:"Unit price (NGN)",freight:"Freight / delivery (NGN)",tax_rate:"Tax rate (%)",lead_days:"Lead time (days)",payment_days:"Payment terms (days)",note:"Commercial notes",created_at:"Date received",tax:"Tax amount (NGN)",total:"Commercial total (NGN)",decision_note:"Approval / decision note"};
+  const labels = {code:"Request / PO reference",material:"Material / item",category:"Category",quantity:"Quantity",unit:"Unit",site:"Delivery location / site",required_by:"Required delivery date",priority:"Priority",status:"Status",name:"Supplier name",city:"City",email:"Email address",phone:"Phone number",website:"Website",address:"Business address",services:"Services / capabilities",rating:"Supplier rating",on_time:"On-time delivery (%)",supplier:"Supplier",request_code:"Request reference",unit_price:`Unit price (${workspaceCurrency})`,freight:`Freight / delivery (${workspaceCurrency})`,tax_rate:"Tax rate (%)",lead_days:"Lead time (days)",payment_days:"Payment terms (days)",note:"Commercial notes",created_at:"Date received",tax:`Tax amount (${workspaceCurrency})`,total:`Commercial total (${workspaceCurrency})`,decision_note:"Approval / decision note"};
   const moneyFields = new Set(["unit_price","freight","tax","total"]);
   const dateFields = new Set(["required_by","created_at"]);
   const formatValue = (field,value) => {
     if (value === null || value === undefined || value === "") return "—";
-    if (moneyFields.has(field) && Number.isFinite(Number(value))) return "₦" + Number(value).toLocaleString("en-NG",{minimumFractionDigits:2,maximumFractionDigits:2});
+    if (moneyFields.has(field) && Number.isFinite(Number(value))) return formatMoney(value);
     if (field === "on_time" || field === "tax_rate") return Number(value).toLocaleString("en-NG") + "%";
     if (field === "quantity" && Number.isFinite(Number(value))) return Number(value).toLocaleString("en-NG");
     if (dateFields.has(field)) { const parsed = new Date(value); return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("en-GB",{dateStyle:"medium"}); }
@@ -1873,7 +1899,7 @@ document.getElementById("parseQuoteMessage").addEventListener("click", async () 
       parsedQuoteLineItems.forEach((item,index) => {
         const option = document.createElement("option");
         option.value = String(index);
-        option.textContent = item.description + " — " + Number(item.quantity).toLocaleString() + " " + item.unit + " @ ₦" + Number(item.unit_price).toLocaleString("en-NG") + "/" + item.price_unit;
+        option.textContent = item.description + " — " + Number(item.quantity).toLocaleString() + " " + item.unit + " @ " + currencySymbol() + Number(item.unit_price).toLocaleString(currencyLocale()) + "/" + item.price_unit;
         linePicker.append(option);
       });
       lineLabel.hidden = false;
@@ -1895,8 +1921,8 @@ document.getElementById("parseQuoteMessage").addEventListener("click", async () 
       : "No supplier quantity was confidently recognised.";
     const lines = [];
     if (x.line_items?.length > 1) lines.push(x.line_items.length + " separately priced material lines detected. Choose the matching line above; save each item against its own purchase request.");
-    if (x.unit_price !== null && !chosen) lines.push("Unit price: ₦" + Number(x.unit_price).toLocaleString("en-NG"));
-    if (x.freight !== null) lines.push("Freight: ₦" + Number(x.freight).toLocaleString("en-NG"));
+    if (x.unit_price !== null && !chosen) lines.push("Unit price: " + currencySymbol() + Number(x.unit_price).toLocaleString(currencyLocale()));
+    if (x.freight !== null) lines.push("Freight: " + currencySymbol() + Number(x.freight).toLocaleString(currencyLocale()));
     if (x.tax_rate !== null) lines.push("Tax: " + x.tax_rate + "%");
     if (x.lead_days !== null) lines.push("Lead time: " + x.lead_days + " days");
     if (x.payment_days !== null) lines.push("Payment period: " + x.payment_days + " days");
@@ -1981,6 +2007,7 @@ async function loadCompanyProfile() {
   document.getElementById("companyModes").value = (profile.service_modes || []).join("\n");
   document.getElementById("companyClients").value = (profile.client_segments || []).join("\n");
   document.getElementById("companyCurrency").value = profile.currency || "NGN";
+  setWorkspaceCurrency(profile.currency || "NGN");
 }
 document.getElementById("companyProfileForm").addEventListener("submit", async event => {
   event.preventDefault();
@@ -1999,6 +2026,7 @@ document.getElementById("companyProfileForm").addEventListener("submit", async e
     const response = await apiFetch(API + "/admin/company-profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || "Could not save company configuration");
+    setWorkspaceCurrency(payload.currency);
     status.textContent = "Company configuration saved.";
     showToast("Company configuration saved");
   } catch (error) { status.textContent = error.message; showToast(error.message, true); }
@@ -2134,11 +2162,90 @@ function showToast(msg, isError = false) {
   toast.classList.add("show");
   setTimeout(() => toast.classList.remove("show"), 3000);
 }
+// --- Accessible dialogs: roles, focus trap, scroll lock ---
+(() => {
+  const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  let activeBackdrop = null;
+  let returnFocusTo = null;
+  const visibleFocusable = root => [...root.querySelectorAll(FOCUSABLE)].filter(el => el.getClientRects().length > 0);
+
+  function labelDialog(backdrop) {
+    const dialog = backdrop.querySelector(".modal");
+    if (!dialog) return null;
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const heading = dialog.querySelector(".modal-head h2, .modal-head h3, h2, h3");
+    if (heading) {
+      if (!heading.id) heading.id = backdrop.id + "Title";
+      dialog.setAttribute("aria-labelledby", heading.id);
+    }
+    if (!dialog.hasAttribute("tabindex")) dialog.setAttribute("tabindex", "-1");
+    dialog.querySelectorAll(".close").forEach(button => {
+      if (!button.getAttribute("aria-label") && !button.textContent.trim()) button.setAttribute("aria-label", "Close dialog");
+    });
+    return dialog;
+  }
+
+  function openDialog(backdrop) {
+    const dialog = labelDialog(backdrop);
+    if (!dialog) return;
+    activeBackdrop = backdrop;
+    returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.classList.add("modal-open");
+    const firstField = dialog.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    const target = firstField || visibleFocusable(dialog)[0] || dialog;
+    requestAnimationFrame(() => target.focus({ preventScroll: true }));
+  }
+
+  function closeDialog(backdrop) {
+    if (activeBackdrop !== backdrop) return;
+    document.body.classList.remove("modal-open");
+    activeBackdrop = null;
+    const target = returnFocusTo;
+    returnFocusTo = null;
+    if (target && document.contains(target)) requestAnimationFrame(() => target.focus({ preventScroll: true }));
+  }
+
+  document.querySelectorAll(".modal-backdrop").forEach(labelDialog);
+  const observer = new MutationObserver(mutations => {
+    mutations.forEach(mutation => {
+      const backdrop = mutation.target;
+      if (!backdrop.classList) return;
+      if (backdrop.classList.contains("open")) {
+        if (activeBackdrop !== backdrop) openDialog(backdrop);
+      } else if (activeBackdrop === backdrop) {
+        closeDialog(backdrop);
+      }
+    });
+  });
+  document.querySelectorAll(".modal-backdrop").forEach(backdrop => observer.observe(backdrop, { attributes: true, attributeFilter: ["class"] }));
+
+  document.addEventListener("keydown", event => {
+    if (!activeBackdrop) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      activeBackdrop.classList.remove("open");
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const dialog = activeBackdrop.querySelector(".modal");
+    if (!dialog) return;
+    const items = visibleFocusable(dialog);
+    if (!items.length) { event.preventDefault(); dialog.focus(); return; }
+    const first = items[0], last = items[items.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+      event.preventDefault(); first.focus();
+    }
+  });
+})();
+
 // Set today's date in header
-document.getElementById("today").textContent = new Date().toLocaleDateString("en-GB", { day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
+document.getElementById("today").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
 document.getElementById("logoutBtn").addEventListener("click", async () => {
   try { await apiFetch(`${API}/auth/logout`, { method: "POST" }); }
-  finally { dashboardData = {}; showLogin("You have signed out."); }
+  finally { dashboardData = {}; (window.procureaiShowLogin || showLogin)("You have signed out."); }
 });
 
 // --- Installable ProcureAI app (PWA) ---

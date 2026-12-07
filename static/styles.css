@@ -855,3 +855,40 @@ td { font-size: 13px; line-height: 1.45; }
 .intelligence-disclaimer{padding-top:14px;margin:0;border-top:1px solid var(--line,#e7eaf0);font-size:12px;line-height:1.6;color:var(--muted,#667085)}
 @media(max-width:900px){.intelligence-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.intelligence-columns{grid-template-columns:1fr}.intelligence-roadmap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.intelligence-hero{align-items:flex-start;flex-direction:column;padding:22px}.intelligence-beta-state{width:100%}.intelligence-metrics{gap:9px}.intelligence-metric{padding:14px}.intelligence-metric strong{font-size:23px}.intelligence-roadmap-grid{grid-template-columns:1fr}}
+
+/* --- Public signup on the sign-in screen --- */
+.login-card select{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid #dce2eb;border-radius:9px;font:inherit;color:#15243a;background:#fff}
+.login-card select:focus{outline:2px solid rgba(54,105,184,.2);border-color:#477bc3}
+.login-register-card h2{margin:0;color:#18283d;font:700 18px Manrope,sans-serif}
+.login-register-card .login-submit{margin-top:4px}
+.login-back{border:0;background:none;color:#5b6b7e;font:700 12px 'DM Sans',sans-serif;padding:8px;align-self:center;text-decoration:underline;text-underline-offset:3px}
+.login-switch{margin:2px 0 0;color:#c2cdda;font-size:12px}
+.login-switch button{border:0;background:none;color:#5fd3a8;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:0 2px}
+.onboarding-enter-top{padding:9px 14px;font-size:11px}
+
+/* --- Mobile navigation drawer --- */
+.sidebar-scrim{display:none;position:fixed;inset:0;background:rgba(8,16,28,.55);z-index:9;opacity:0;pointer-events:none;transition:opacity .2s ease}
+@media (max-width:800px){
+  .sidebar-scrim{display:block}
+  .sidebar-scrim.open{opacity:1;pointer-events:auto}
+  .sidebar .brand{padding-bottom:22px}
+  .sidebar .rule-card{display:none}
+  .sidebar .nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:2px;scrollbar-width:thin;scrollbar-color:#3a4d68 transparent}
+  .sidebar .nav::-webkit-scrollbar{width:6px}
+  .sidebar .nav::-webkit-scrollbar-thumb{background:#3a4d68;border-radius:6px}
+  .sidebar-bottom{flex:0 0 auto;margin-top:14px}
+  .sidebar{padding-bottom:16px}
+  body.nav-open{overflow:hidden}
+}
+
+/* --- Accessible dialogs --- */
+body.modal-open{overflow:hidden}
+.modal{overscroll-behavior:contain}
+.modal:focus{outline:none}
+.modal-backdrop[role="presentation"]{cursor:default}
+
+/* --- Workspace home shortcut --- */
+.setup-workspace-row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 18px;padding:15px 18px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.setup-workspace-row b{display:block;font-size:13px;color:#243a52}
+.setup-workspace-row span{font-size:12px;color:#7b8798}
+@media(max-width:620px){.setup-workspace-row{align-items:flex-start;flex-direction:column}.setup-workspace-row .btn{width:100%}}
