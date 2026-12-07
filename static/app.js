@@ -933,6 +933,7 @@ async function openPurchaseRequestDetails(requestId) {
         <div class="request-detail-section-heading"><h4>Additional information & technical specifications</h4><p>Technical requirements and instructions supplied with this request.</p></div>
         <p class="request-detail-additional">${r.additional_information ? escapeHtml(r.additional_information) : "No additional information provided."}</p>
       </section>
+      <div class="request-detail-actions"><button type="button" class="btn btn-ghost" data-close>Close details</button><button type="button" class="btn btn-secondary" data-add-quote="${escapeHtml(r.id)}"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Add manual quotation (fallback)</button><button type="button" class="btn btn-primary" data-open-quotes>View quotations (${Number(rfqSummary.quotation_count || 0)})</button></div>
       <section class="request-detail-section rfq-tracking-section" aria-label="Supplier quotation collection">
         <div class="request-detail-section-heading"><h4>Supplier RFQ & quotation tracking</h4><p>Invitations go to eligible active or verified suppliers. Each receives a unique, expiring submission link.</p></div>
         <div class="rfq-summary-grid"><div><b>${Number(rfqSummary.invited || 0)}</b><span>Invited</span></div><div><b>${Number(rfqSummary.sent || 0)}</b><span>Awaiting response</span></div><div><b>${Number(rfqSummary.quotation_count || 0)}</b><span>Quotations saved</span></div><div><b>${Number(rfqSummary.failed || 0)}</b><span>Failed emails</span></div></div>
@@ -940,7 +941,7 @@ async function openPurchaseRequestDetails(requestId) {
         <div class="rfq-tracking-actions"><button type="button" class="btn btn-secondary" data-dispatch-rfq="${escapeHtml(r.id)}">${Number(rfqSummary.invited || 0) ? "Invite additional suppliers / retry failed" : "Send RFQ to eligible suppliers"}</button><span>Already invited suppliers and suppliers who have submitted are not sent duplicate invitations.</span></div>
       </section>
       <div class="request-detail-note"><span class="request-note-icon" aria-hidden="true">i</span><div><b>Manual quotation entry remains available</b><p>Use this fallback for WhatsApp, telephone or other offline supplier responses. The same supplier cannot be recorded twice against this request.</p></div></div>
-      <div class="request-detail-actions"><button type="button" class="btn btn-ghost" data-close>Close details</button><button type="button" class="btn btn-secondary" data-add-quote="${escapeHtml(r.id)}"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Add manual quotation (fallback)</button><button type="button" class="btn btn-primary" data-open-quotes>View quotations (${Number(rfqSummary.quotation_count || 0)})</button></div>`;
+      `;
     content.querySelector("[data-close]")?.addEventListener("click", () => modal.classList.remove("open"));
   } catch (error) {
     content.innerHTML = `<div class="request-detail-error"><b>Request details unavailable</b><p>${escapeHtml(error.message)}</p></div>`;
