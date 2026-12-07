@@ -117,5 +117,5 @@ def test_manual_rfq_email_uses_shared_configured_provider(monkeypatch):
     assert captured["message"]["To"] == "buyer@supplier.example"
     assert "PR-0200" in captured["text"]
     assert "\\n" not in captured["text"]
-    assert "Dear Test Supplier,\\n" in captured["text"]
+    assert captured["text"].splitlines()[0] == "Dear Test Supplier,"
     assert "415V" in captured["html"]
