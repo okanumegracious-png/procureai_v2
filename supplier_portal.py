@@ -145,6 +145,7 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
     sent, skipped, failed = [], [], []
     with dashboard_module.connect() as db:
         ensure_tables(db)
+        db.execute("BEGIN IMMEDIATE")
         req=db.execute("SELECT * FROM requests WHERE id=?",(request_id,)).fetchone()
         if not req:
             raise HTTPException(status_code=404,detail="Purchase request not found.")
@@ -169,7 +170,7 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                             skipped.append(supplier["name"]); continue
                     except (TypeError,ValueError):
                         skipped.append(supplier["name"]); continue
-                if state=="sending" and not retry_failed:
+                if state=="sending":
                     try:
                         started=datetime.fromisoformat(existing["created_at"].replace("Z","+00:00")).timestamp()
                         if started>time.time()-600:
@@ -186,6 +187,9 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                 db.execute("""INSERT INTO supplier_rfq_invites(request_id,supplier_id,token_hash,recipient,status,expires_at,created_at)
                     VALUES(?,?,?,?,?,?,?)""",(request_id,supplier["id"],_hash(raw),email,"sending",expires,_now()))
                 invite_id=db.execute("SELECT last_insert_rowid()").fetchone()[0]
+            # Release the tenant write lock before touching the master database.
+            # In the default workspace both stores share the same SQLite file.
+            db.commit()
             base=os.getenv("PROCUREAI_PUBLIC_URL",os.getenv("APP_BASE_URL","https://procureaiv2-production.up.railway.app")).split(",")[0].strip().rstrip("/")
             link=base+"/supplier-portal/"+raw
             q=dict(req); s=dict(supplier)
@@ -206,11 +210,15 @@ def dispatch_request_rfq(request_id: int, actor: str = "ProcureAI", retry_failed
                         "INSERT OR REPLACE INTO procureai_supplier_portal_tenants(token_hash,tenant_id,expires_at) VALUES(?,?,?)",
                         (_hash(raw), portal_tenant_id, expires),
                     )
+                # The invitation row and tenant mapping are now committed before
+                # the email leaves the provider, so immediate clicks can resolve.
                 _send_email(email,subject,text_body,body)
                 db.execute("UPDATE supplier_rfq_invites SET status='sent',sent_at=? WHERE id=?",( _now(),invite_id))
+                db.commit()
                 sent.append({"supplier":s["name"],"email":email})
             except Exception as exc:
                 db.execute("UPDATE supplier_rfq_invites SET status='failed',error=? WHERE id=?",(str(exc)[:300],invite_id))
+                db.commit()
                 failed.append({"supplier":s["name"],"error":str(exc)[:240]})
         db.execute("""CREATE TABLE IF NOT EXISTS audit_events(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,details_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL)""")
         db.execute("INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at) VALUES(?,?,?,?,?,?)",(actor,"dispatch_supplier_rfqs","purchase_request",str(request_id),json.dumps({"sent":len(sent),"skipped":len(skipped),"failed":len(failed)}),_now()))
@@ -289,6 +297,15 @@ def supplier_portal_submit(token: str, payload: SupplierPortalSubmission):
             VALUES(?,?,?,?,?,?,?,?,?)""",
             (invite["supplier_id"],invite["request_id"],payload.unit_price,payload.freight,payload.tax_rate,
              payload.lead_days,payload.payment_days,note,_now()))
+        # PO generation uses this record as proof that the supplier received the RFQ.
+        # Secure-portal invitations must satisfy the same gate as manually sent RFQs.
+        import main as procureai_main
+        procureai_main._ensure_supplier_request_email_table(db)
+        db.execute("""INSERT OR IGNORE INTO supplier_request_emails
+            (quote_id,supplier_id,request_id,recipient,sent_by,sent_at)
+            VALUES(?,?,?,?,?,?)""",
+            (cur.lastrowid,invite["supplier_id"],invite["request_id"],invite["recipient"],
+             "Supplier portal",invite["sent_at"] or _now()))
         updated=db.execute("""UPDATE supplier_rfq_invites SET status='submitted',submitted_at=?,quote_id=?
             WHERE id=? AND status='sent' AND quote_id IS NULL""",(_now(),cur.lastrowid,invite["id"]))
         if updated.rowcount != 1:

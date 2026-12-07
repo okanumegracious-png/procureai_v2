@@ -162,7 +162,7 @@
 .project-overview-card{padding:20px;min-width:0}
 .project-overview-card .eyebrow{font-size:9px}
 .project-overview-card h2{font:700 16px Manrope;letter-spacing:-.3px;margin:6px 0 10px}
-.project-summary-card>p{font-size:11px;line-height:1.7;color:#657388;margin:0 0 16px;white-space:pre-wrap}
+.project-reading-panel{width:100%;max-width:72ch;padding:20px 22px;margin:12px 0 18px;background:#fbfcfd;border:1px solid #e3e8ef;border-radius:10px}.project-reading-panel p{max-width:68ch;margin:0;color:#35445a;font-size:14px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
 .project-client-details{display:grid;grid-template-columns:130px 1fr;gap:9px 13px;padding-top:14px;border-top:1px solid #eef1f4;font-size:10px}
 .project-client-details b{color:#778497;font-weight:600}.project-client-details span{color:#293a50;overflow-wrap:anywhere}
 .project-progress-card{background:linear-gradient(145deg,#fff,#f8fbfa)}
@@ -373,7 +373,7 @@
 .request-note-icon{display:grid;place-items:center;flex:0 0 22px;height:22px;border-radius:50%;background:#e2edf8;color:#315f91;font-weight:800;font-size:12px}
 .request-detail-note b{font-size:11px;color:#304760}
 .request-detail-note p{font-size:11px;line-height:1.65;color:#6c7c90;margin:4px 0 0}
-.request-detail-actions{justify-content:space-between;gap:10px;padding-top:16px;border-top:1px solid #edf0f4}
+.request-detail-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:10px;margin:-4px 0 22px;padding:0;border:0}
 .request-detail-actions .btn{min-height:40px}
 .request-detail-loading,.request-detail-error{padding:48px 16px}
 .action-btn:focus-visible,.btn:focus-visible,.close:focus-visible{outline:3px solid rgba(49,105,164,.3);outline-offset:2px}
@@ -387,7 +387,7 @@
  .request-detail-section-heading p{text-align:left;margin-top:4px}
  .request-detail-grid{grid-template-columns:1fr}
  .request-detail-field{min-height:66px}
- .request-detail-actions{flex-direction:column-reverse}
+ .request-detail-actions{flex-direction:column}
  .request-detail-actions .btn{width:100%;justify-content:center}
 }
 

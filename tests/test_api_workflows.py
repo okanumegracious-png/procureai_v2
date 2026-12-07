@@ -1,5 +1,9 @@
 import base64
 import hashlib
+import hmac
+import json
+import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +11,7 @@ from fastapi.testclient import TestClient
 import app as dashboard_module
 import main as procureai_main
 import procureai_store as shared_store
+import supplier_portal
 
 
 @pytest.fixture
@@ -58,7 +63,7 @@ def test_browser_api_requires_session_and_csrf(tmp_path, monkeypatch):
         assert response.status_code == 403
 
 
-def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authenticated_client):
+def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authenticated_client, monkeypatch):
     client = authenticated_client
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/styles.css").status_code == 200
@@ -176,14 +181,44 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     po_created = client.post("/api/orders/from-analysis", json={"quote_id": quote_id})
     assert po_created.status_code == 201, po_created.text
     order_id = po_created.json()["id"]
+    duplicate_po = client.post("/api/orders/from-analysis", json={"quote_id": quote_id})
+    assert duplicate_po.status_code == 409
+
+    close_with_pending_po = client.post(f"/api/projects/{project_id}/complete", json={
+        "completion_note": "Must not close while PO approval is pending."
+    })
+    assert close_with_pending_po.status_code == 409
+
+    seller_mail = {}
+    monkeypatch.setattr(procureai_main, "_send_supplier_po_overview_email",
+        lambda order: seller_mail.update(order))
+    premature_overview = client.post(f"/api/orders/{order_id}/send-overview")
+    assert premature_overview.status_code == 409
+    assert seller_mail == {}
+
     approval = client.post(f"/api/orders/{order_id}/decision", json={"action":"approve","note":"Integration approval"})
     assert approval.status_code == 200, approval.text
+    approved_overview = client.post(f"/api/orders/{order_id}/send-overview")
+    assert approved_overview.status_code == 200, approved_overview.text
+    assert seller_mail["status"] == "Approved"
+    repeated_overview = client.post(f"/api/orders/{order_id}/send-overview")
+    assert repeated_overview.status_code == 200
+    assert repeated_overview.json()["already_sent"] is True
     project_after_approval = client.get(f"/api/projects/{project_id}/overview").json()["project"]
     assert next(item for item in project_after_approval["milestones"] if item["key"] == "po_award")["completed"] is True
 
     invoice_created = client.post(f"/api/orders/{order_id}/invoice")
     assert invoice_created.status_code == 201, invoice_created.text
     invoice_id = invoice_created.json()["invoice_id"]
+
+    duplicate_invoice = client.post(f"/api/orders/{order_id}/invoice")
+    assert duplicate_invoice.status_code == 409
+    with procureai_main.connect_master() as master:
+        usage = master.execute(
+            "SELECT SUM(invoices_processed) FROM billing_usage WHERE tenant_id='default'"
+        ).fetchone()[0]
+    assert usage == 1
+
     invoice_detail = client.get(f"/api/invoices/{invoice_id}")
     assert invoice_detail.status_code == 200
     assert invoice_detail.json()["invoice"]["invoice_status"] == "Unpaid"
@@ -192,6 +227,12 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
     invoice_list = client.get("/api/invoices")
     assert invoice_list.status_code == 200
     assert invoice_list.json()["invoices"][0]["status"] == "Paid"
+
+    # A purchase request with a PO and payable invoice must remain in history.
+    delete_request = client.delete(f"/api/requests/{request_id}")
+    assert delete_request.status_code == 409
+    assert client.get(f"/api/invoices/{invoice_id}").status_code == 200
+    assert client.get(f"/api/requests/{request_id}").status_code == 200
 
 
 def test_technical_review_requires_evidence_notes(authenticated_client):
@@ -388,3 +429,412 @@ def test_archived_project_can_be_unarchived_and_history_is_retained(authenticate
     restored_again = client.post(f"/api/projects/{project_id}/unarchive")
     assert restored_again.status_code == 200, restored_again.text
     assert restored_again.json()["project"]["status"] == "active"
+
+
+def test_bachs_signed_webhook_is_public_without_browser_session(tmp_path, monkeypatch):
+    database = tmp_path / "bachs-webhook-test.db"
+    monkeypatch.setenv("PROCUREAI_DB_PATH", str(database))
+    monkeypatch.setenv("PROCUREAI_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setenv("PROCUREAI_AUTO_BACKUP", "false")
+    monkeypatch.setenv("BACHS_WEBHOOK_SECRET", "whsec_test_secret")
+    monkeypatch.setattr(dashboard_module, "DB", database)
+    monkeypatch.setattr(shared_store, "DB_PATH", database)
+    monkeypatch.setattr(procureai_main.intake_store, "path", str(database))
+    stamp = int(time.time())
+    raw = json.dumps({"id":"evt_public_webhook_test","type":"test.ping","created_at":"2026-12-02T12:00:00Z","data":{}}, separators=(",", ":")).encode()
+    digest = hmac.new(b"whsec_test_secret", str(stamp).encode() + b"." + raw, hashlib.sha256).hexdigest()
+    with TestClient(procureai_main.app, base_url="https://testserver") as client:
+        response = client.post("/api/billing/webhooks/bachs", content=raw,
+            headers={"X-Bachs-Signature-V2": f"t={stamp},v1={digest}"})
+    assert response.status_code == 200, response.text
+    assert response.json()["received"] is True
+
+
+def test_project_closure_preserves_and_locks_linked_quotation(authenticated_client):
+    client = authenticated_client
+    project = client.post("/api/projects", json={
+        "title": "Closed project quotation history",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+        "project_location": "Port Harcourt",
+        "project_category": "Mechanical",
+        "estimated_budget": 500000,
+        "expected_duration_days": 30,
+        "priority": "medium",
+        "planned_purchase_requests": 1,
+    })
+    assert project.status_code == 201, project.text
+    project_id = project.json()["project"]["project_id"]
+    request = client.post("/api/requests", json={
+        "project_id": project_id,
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "priority": "Normal",
+    })
+    assert request.status_code == 201, request.text
+    request_id = request.json()["id"]
+    supplier = client.post("/api/suppliers", json={
+        "name": "Pump Supplier",
+        "city": "Port Harcourt",
+        "rating": 4.5,
+        "on_time": 95,
+        "status": "Verified",
+        "email": "pump@supplier.example",
+        "services": "Industrial pump supply",
+    })
+    assert supplier.status_code == 201, supplier.text
+    quote = client.post("/api/quotes", json={
+        "supplier_id": supplier.json()["supplier_id"],
+        "request_id": request_id,
+        "unit_price": 100000,
+        "freight": 0,
+        "tax_rate": 7.5,
+        "lead_days": 5,
+        "payment_days": 30,
+        "note": "Initial quotation",
+    })
+    assert quote.status_code == 201, quote.text
+    quote_id = quote.json()["id"]
+
+    closed = client.post(f"/api/projects/{project_id}/complete", json={
+        "completion_note": "Project closed for audit test."
+    })
+    assert closed.status_code == 200, closed.text
+    assert client.get(f"/api/requests/{request_id}").status_code == 200
+    assert client.get(f"/api/quotes/{quote_id}").status_code == 200
+    delete_request = client.delete(f"/api/requests/{request_id}")
+    assert delete_request.status_code == 409
+    assert client.get(f"/api/requests/{request_id}").status_code == 200
+
+    update = client.put(f"/api/quotes/{quote_id}", json={
+        "supplier_id": supplier.json()["supplier_id"],
+        "request_id": request_id,
+        "unit_price": 105000,
+        "freight": 0,
+        "tax_rate": 7.5,
+        "lead_days": 5,
+        "payment_days": 30,
+        "note": "Attempted post-closure edit",
+    })
+    assert update.status_code == 409
+    deleted = client.delete(f"/api/quotes/{quote_id}")
+    assert deleted.status_code == 409
+    assert client.get(f"/api/quotes/{quote_id}").status_code == 200
+
+
+def test_supplier_portal_submission_is_single_use(authenticated_client):
+    client = authenticated_client
+    project = client.post("/api/projects", json={
+        "title": "Supplier portal submission test",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+        "project_location": "Port Harcourt",
+        "project_category": "Mechanical",
+        "estimated_budget": 500000,
+        "expected_duration_days": 30,
+        "priority": "medium",
+        "planned_purchase_requests": 1,
+    })
+    assert project.status_code == 201, project.text
+    request = client.post("/api/requests", json={
+        "project_id": project.json()["project"]["project_id"],
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "priority": "Normal",
+    })
+    assert request.status_code == 201, request.text
+    supplier = client.post("/api/suppliers", json={
+        "name": "Portal Supplier",
+        "city": "Port Harcourt",
+        "rating": 4.5,
+        "on_time": 95,
+        "status": "Verified",
+        "email": "portal@supplier.example",
+        "services": "Industrial pump supply",
+    })
+    assert supplier.status_code == 201, supplier.text
+
+    token = "single-use-supplier-invitation-token"
+    expires = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    with dashboard_module.connect() as db:
+        supplier_portal.ensure_tables(db)
+        db.execute("""INSERT INTO supplier_rfq_invites
+            (request_id,supplier_id,token_hash,recipient,status,expires_at,created_at)
+            VALUES(?,?,?,?,?,?,?)""", (
+                request.json()["id"], supplier.json()["supplier_id"],
+                supplier_portal._hash(token), "portal@supplier.example",
+                "sent", expires, datetime.now(timezone.utc).isoformat(),
+            ))
+
+    payload = {
+        "unit_price": 125000,
+        "freight": 5000,
+        "tax_rate": 7.5,
+        "lead_days": 7,
+        "payment_days": 30,
+        "validity_days": 30,
+        "technical_response": "Complies with the stated specification.",
+    }
+    submitted = client.post(f"/api/supplier-portal/{token}", json=payload)
+    assert submitted.status_code == 200, submitted.text
+    with dashboard_module.connect() as db:
+        rfq_delivery = db.execute(
+            "SELECT recipient,sent_by FROM supplier_request_emails WHERE quote_id=?",
+            (submitted.json()["quote_id"],),
+        ).fetchone()
+    assert rfq_delivery["recipient"] == "portal@supplier.example"
+    assert rfq_delivery["sent_by"] == "Supplier portal"
+    duplicate = client.post(f"/api/supplier-portal/{token}", json=payload)
+    assert duplicate.status_code == 409
+    with dashboard_module.connect() as db:
+        quote_count = db.execute(
+            "SELECT COUNT(*) FROM quotes WHERE request_id=? AND supplier_id=?",
+            (request.json()["id"], supplier.json()["supplier_id"]),
+        ).fetchone()[0]
+    assert quote_count == 1
+
+
+def test_expired_browser_session_is_rejected(authenticated_client):
+    client = authenticated_client
+    session_token = client.cookies.get("procureai_session")
+    assert session_token
+    with procureai_main.connect_master() as master:
+        master.execute(
+            "UPDATE auth_sessions SET expires_at=0 WHERE token_hash=?",
+            (procureai_main._token_hash(session_token),),
+        )
+    response = client.get("/api/dashboard")
+    assert response.status_code == 401
+
+
+def test_authenticated_workspace_sessions_cannot_read_each_others_projects(authenticated_client, tmp_path):
+    client = authenticated_client
+    default_session = client.cookies.get("procureai_session")
+    default_csrf = client.cookies.get("procureai_csrf")
+    default_project = client.post("/api/projects", json={
+        "title": "Company One Private Project",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+    })
+    assert default_project.status_code == 201, default_project.text
+
+    tenant_id = "org_isolation_test"
+    workspace_path = procureai_main._workspace_directory() / f"{tenant_id}.sqlite3"
+    procureai_main._initialize_workspace_database(workspace_path, {
+        "company_name": "Company Two Ltd",
+        "registration_number": "RC 222222",
+        "industry": "Engineering",
+        "currency": "NGN",
+    })
+    second_session = "test-session-for-company-two"
+    second_csrf = "test-csrf-for-company-two"
+    with procureai_main.connect_master() as master:
+        master.execute("""INSERT INTO procureai_tenants
+            (tenant_id,company_name,database_path,status,created_at)
+            VALUES(?,?,?,'active',?)""",
+            (tenant_id, "Company Two Ltd", str(workspace_path), datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO procureai_workspace_users
+            (tenant_id,email,full_name,role,created_at) VALUES(?,?,?,?,?)""",
+            (tenant_id, "admin@company-two.example", "Company Two Admin", "admin",
+             datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO auth_sessions
+            (token_hash,username,csrf_hash,expires_at,created_at,tenant_id)
+            VALUES(?,?,?,?,?,?)""",
+            (procureai_main._token_hash(second_session), "admin@company-two.example",
+             hashlib.sha256(second_csrf.encode()).hexdigest(), int(time.time()) + 3600,
+             datetime.now(timezone.utc).isoformat(), tenant_id))
+
+    second_cookies = {
+        "procureai_session": second_session,
+        "procureai_csrf": second_csrf,
+    }
+    company_two_projects = client.get("/api/projects", cookies=second_cookies)
+    assert company_two_projects.status_code == 200, company_two_projects.text
+    assert company_two_projects.json()["projects"] == []
+
+    second_project = client.post("/api/projects", json={
+        "title": "Company Two Private Project",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+    }, cookies=second_cookies, headers={"X-CSRF-Token": second_csrf})
+    assert second_project.status_code == 201, second_project.text
+
+    default_cookies = {
+        "procureai_session": default_session,
+        "procureai_csrf": default_csrf,
+    }
+    company_one_projects = client.get("/api/projects", cookies=default_cookies)
+    assert company_one_projects.status_code == 200, company_one_projects.text
+    titles = [item["title"] for item in company_one_projects.json()["projects"]]
+    assert titles == ["Company One Private Project"]
+
+
+def test_workspace_role_without_permission_policy_is_denied(authenticated_client):
+    client = authenticated_client
+    tenant_id = "org_viewer_role_test"
+    workspace_path = procureai_main._workspace_directory() / f"{tenant_id}.sqlite3"
+    procureai_main._initialize_workspace_database(workspace_path, {
+        "company_name": "Viewer Workspace Ltd",
+        "registration_number": "RC 333333",
+        "industry": "Engineering",
+        "currency": "NGN",
+    })
+    session_token = "test-session-for-viewer"
+    csrf_token = "test-csrf-for-viewer"
+    with procureai_main.connect_master() as master:
+        master.execute("""INSERT INTO procureai_tenants
+            (tenant_id,company_name,database_path,status,created_at)
+            VALUES(?,?,?,'active',?)""",
+            (tenant_id, "Viewer Workspace Ltd", str(workspace_path), datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO procureai_workspace_users
+            (tenant_id,email,full_name,role,created_at) VALUES(?,?,?,?,?)""",
+            (tenant_id, "viewer@workspace.example", "Read Only User", "viewer",
+             datetime.now(timezone.utc).isoformat()))
+        master.execute("""INSERT INTO auth_sessions
+            (token_hash,username,csrf_hash,expires_at,created_at,tenant_id)
+            VALUES(?,?,?,?,?,?)""",
+            (procureai_main._token_hash(session_token), "viewer@workspace.example",
+             hashlib.sha256(csrf_token.encode()).hexdigest(), int(time.time()) + 3600,
+             datetime.now(timezone.utc).isoformat(), tenant_id))
+
+    response = client.get("/api/dashboard", cookies={
+        "procureai_session": session_token,
+        "procureai_csrf": csrf_token,
+    })
+    assert response.status_code == 403
+    assert "permission policy" in response.json()["detail"]
+
+
+def test_rfq_invitation_is_committed_before_supplier_email_is_sent(authenticated_client, monkeypatch):
+    client = authenticated_client
+    project = client.post("/api/projects", json={
+        "title": "RFQ invitation visibility test",
+        "start_date": "2026-11-25",
+        "due_date": "2026-12-25",
+        "project_location": "Port Harcourt",
+        "project_category": "Mechanical",
+        "estimated_budget": 500000,
+        "expected_duration_days": 30,
+        "priority": "medium",
+        "planned_purchase_requests": 1,
+    })
+    assert project.status_code == 201, project.text
+    request = client.post("/api/requests", json={
+        "project_id": project.json()["project"]["project_id"],
+        "material": "Industrial pump",
+        "category": "Mechanical",
+        "quantity": 2,
+        "unit": "ea",
+        "site": "Port Harcourt",
+        "required_by": "2026-12-20",
+        "priority": "Normal",
+    })
+    assert request.status_code == 201, request.text
+    supplier = client.post("/api/suppliers", json={
+        "name": "RFQ Visibility Supplier",
+        "city": "Port Harcourt",
+        "rating": 4.5,
+        "on_time": 95,
+        "status": "Verified",
+        "email": "visibility@supplier.example",
+        "services": "Mechanical equipment and industrial pumps",
+    })
+    assert supplier.status_code == 201, supplier.text
+    request_id = request.json()["id"]
+    supplier_id = supplier.json()["supplier_id"]
+
+    def fake_send(recipient, subject, text_body, html_body):
+        with dashboard_module.connect() as db:
+            invite = db.execute(
+                "SELECT status FROM supplier_rfq_invites WHERE request_id=? AND supplier_id=?",
+                (request_id, supplier_id),
+            ).fetchone()
+        assert recipient == "visibility@supplier.example"
+        assert invite is not None
+        assert invite["status"] == "sending"
+
+    monkeypatch.setattr(supplier_portal, "_send_email", fake_send)
+    dispatched = supplier_portal.dispatch_request_rfq(request_id, "test")
+    assert dispatched["sent_count"] == 1, repr(dispatched)
+    delete_invited_supplier = client.delete(f"/api/suppliers/{supplier_id}")
+    assert delete_invited_supplier.status_code == 409
+    with dashboard_module.connect() as db:
+        invite = db.execute(
+            "SELECT status FROM supplier_rfq_invites WHERE request_id=? AND supplier_id=?",
+            (request_id, supplier_id),
+        ).fetchone()
+    assert invite["status"] == "sent"
+
+
+
+def test_workflow_award_proposal_is_single_per_quotation(authenticated_client):
+    from fastapi import HTTPException
+
+    now = "2026-12-07T00:00:00Z"
+    with shared_store.connect() as db:
+        db.execute(
+            "INSERT INTO projects(project_id,title,created_at,updated_at) VALUES(?,?,?,?)",
+            ("po-proposal-guard", "PO proposal guard", now, now),
+        )
+        db.execute(
+            "INSERT INTO workflow_projects(project_id,summary,status,created_at,updated_at) VALUES(?,?,?,?,?)",
+            ("po-proposal-guard", "PO proposal guard", "created", now, now),
+        )
+        db.execute("""CREATE TABLE IF NOT EXISTS buyer_confirmations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+            buyer_name TEXT NOT NULL, organisation TEXT NOT NULL DEFAULT '',
+            channel TEXT NOT NULL, status TEXT NOT NULL,
+            requirements_confirmed TEXT NOT NULL,
+            budget_delivery_accepted TEXT NOT NULL,
+            comments TEXT NOT NULL DEFAULT '', recorded_by TEXT NOT NULL,
+            recorded_at TEXT NOT NULL
+        )""")
+        db.execute(
+            """INSERT INTO buyer_confirmations
+               (project_id,buyer_name,organisation,channel,status,requirements_confirmed,
+                budget_delivery_accepted,comments,recorded_by,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            ("po-proposal-guard", "Test Buyer", "Test Org", "in_app", "confirmed",
+             "yes", "yes", "", "test-admin", now),
+        )
+        db.execute(
+            """INSERT INTO workflow_suppliers
+               (supplier_id,name,verification_status,created_at,updated_at)
+               VALUES(?,?,?,?,?)""",
+            ("supplier-po-guard", "Verified Supplier", "verified", now, now),
+        )
+        db.execute(
+            """INSERT INTO workflow_quotations
+               (quotation_id,project_id,supplier_id,currency,delivery_days,line_items_json,
+                total_amount,status,technical_status,technical_notes,technical_reviewed_by,
+                technical_reviewed_at,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("quote-po-guard", "po-proposal-guard", "supplier-po-guard", "NGN", 7,
+             "[]", 125000, "submitted", "compliant", "Specification checked and compliant",
+             "test-admin", now, now),
+        )
+
+    first = procureai_main.create_award_proposal("quote-po-guard", "test-admin")
+    assert first["success"] is True
+    assert first["purchase_order"]["status"] == "pending_approval"
+
+    with pytest.raises(HTTPException) as duplicate:
+        procureai_main.create_award_proposal("quote-po-guard", "test-admin")
+    assert duplicate.value.status_code == 409
+    assert "already exists" in duplicate.value.detail
+
+    with shared_store.connect() as db:
+        count = db.execute(
+            "SELECT COUNT(*) FROM workflow_purchase_orders WHERE quotation_id=?",
+            ("quote-po-guard",),
+        ).fetchone()[0]
+    assert count == 1

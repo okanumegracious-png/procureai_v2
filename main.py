@@ -49,6 +49,8 @@ from procureai_store import (
 from agentic.intake import IntakeAgent, SQLiteRequestStore
 from mlops.api import router as mlops_router
 from mlops.customer_data import router as customer_data_router
+from billing import (router as billing_router, init_billing_store, create_trial_in_transaction,
+                    consume_invoice_credit, release_invoice_credit)
 
 API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -58,6 +60,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="ProcureAI Unified API", version="3.0.0")
 app.include_router(supplier_portal_router)
+app.include_router(billing_router)
 app.include_router(mlops_router)
 app.include_router(customer_data_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
@@ -420,20 +423,12 @@ def _send_supplier_po_overview_email(order: dict):
     _deliver_supplier_email(message, recipient, body_text, html_body)
 
 def _send_supplier_request_email(quote):
-    host = os.getenv("SMTP_HOST", "").strip()
-    username = os.getenv("SMTP_USERNAME", "").strip()
-    password = os.getenv("SMTP_PASSWORD", "")
-    sender = os.getenv("SMTP_FROM_EMAIL", username).strip()
+    """Build the manual RFQ email and use the same provider adapter as portal mail."""
     recipient = (quote["supplier_email"] or "").strip()
     parsed = parseaddr(recipient)[1]
     if not parsed or parsed != recipient or "@" not in parsed:
         raise HTTPException(status_code=409, detail="This seller has no valid email address. Update the seller record before sending the request.")
 
-    message = EmailMessage()
-    message["Subject"] = f"Request for Quotation (RFQ) {quote['request_code']} – {quote['material']}"
-    message["To"] = recipient
-
-    # Build both a readable plain-text fallback and a styled HTML email.
     supplier_name = str(quote["supplier_name"] or "Supplier")
     request_code = str(quote["request_code"] or "—")
     material = str(quote["material"] or "—")
@@ -466,172 +461,35 @@ def _send_supplier_request_email(quote):
         "Procurement Team",
         "Gestro Global Consult Ltd",
     ])
-    html_body = f"""<!doctype html>
-<html lang="en">
-  <body style="margin:0;padding:24px 12px;background:#f3f5f8;font-family:Arial,Helvetica,sans-serif;color:#243044;">
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #e3e8ef;border-radius:10px;overflow:hidden;">
-      <tr><td style="padding:24px 30px;background:#172b4d;color:#ffffff;">
-        <div style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#f5a623;">GESTRO GLOBAL CONSULT LTD</div>
-        <div style="font-size:22px;line-height:1.3;font-weight:bold;margin-top:8px;">Request for Quotation</div>
-        <div style="font-size:13px;color:#dce5f2;margin-top:6px;">Supplier procurement enquiry</div>
-      </td></tr>
-      <tr><td style="padding:28px 30px 12px;">
-        <p style="margin:0 0 14px;font-size:15px;">Dear <strong>{esc(supplier_name)}</strong>,</p>
-        <p style="margin:0 0 20px;font-size:14px;line-height:1.7;color:#526174;">Gestro Global Consult Ltd invites you to review the procurement requirement below and submit or confirm your quotation.</p>
-        <div style="font-size:12px;font-weight:bold;letter-spacing:1px;color:#64748b;margin:0 0 10px;">REQUEST SUMMARY</div>
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;font-size:14px;border:1px solid #e2e8f0;">
-          <tr style="background:#f7f9fc;"><td style="padding:11px 13px;width:38%;color:#64748b;border-bottom:1px solid #e2e8f0;">RFQ reference</td><td style="padding:11px 13px;font-weight:bold;color:#172b4d;border-bottom:1px solid #e2e8f0;">{esc(request_code)}</td></tr>
-          <tr><td style="padding:11px 13px;color:#64748b;border-bottom:1px solid #e2e8f0;">Item / material</td><td style="padding:11px 13px;font-weight:bold;border-bottom:1px solid #e2e8f0;">{esc(material)}</td></tr>
-          <tr style="background:#f7f9fc;"><td style="padding:11px 13px;color:#64748b;border-bottom:1px solid #e2e8f0;">Category</td><td style="padding:11px 13px;border-bottom:1px solid #e2e8f0;">{esc(category)}</td></tr>
-          <tr><td style="padding:11px 13px;color:#64748b;border-bottom:1px solid #e2e8f0;">Required quantity</td><td style="padding:11px 13px;font-weight:bold;border-bottom:1px solid #e2e8f0;">{esc(quantity)}</td></tr>
-          <tr style="background:#f7f9fc;"><td style="padding:11px 13px;color:#64748b;border-bottom:1px solid #e2e8f0;">Delivery location</td><td style="padding:11px 13px;border-bottom:1px solid #e2e8f0;">{esc(site)}</td></tr>
-          <tr><td style="padding:11px 13px;color:#64748b;">Required delivery date</td><td style="padding:11px 13px;">{esc(required_by)}</td></tr>
-        </table>
-        {"<div style='margin:18px 0;padding:15px 16px;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:6px;'><div style='font-size:12px;font-weight:bold;letter-spacing:.5px;color:#172b4d;margin-bottom:7px;'>ADDITIONAL INFORMATION / TECHNICAL SPECIFICATIONS</div><div style='font-size:14px;line-height:1.7;color:#526174;white-space:pre-wrap;'>" + esc(additional_information) + "</div></div>" if additional_information else ""}
-        <p style="margin:22px 0 8px;font-size:14px;font-weight:bold;color:#172b4d;">Quotation submission</p>
-        <p style="margin:0;font-size:14px;line-height:1.7;color:#526174;">Please reply with your unit price, total price, applicable taxes and charges, delivery lead time, payment terms, and quotation validity. Clearly state any exclusions or deviations from the requirement.</p>
-        <div style="margin:22px 0 8px;padding:14px 16px;background:#fff8e8;border-left:4px solid #e5a12a;border-radius:4px;">
-          <div style="font-size:12px;font-weight:bold;letter-spacing:.5px;color:#8a5a08;margin-bottom:5px;">IMPORTANT PROCUREMENT NOTICE</div>
-          <div style="font-size:13px;line-height:1.6;color:#624b22;">This RFQ is an invitation to submit or confirm a quotation only. It is not a purchase order, award notice, contract, or authority to commence work or supply goods.</div>
-        </div>
-        <p style="margin:22px 0 4px;font-size:14px;color:#526174;">Kind regards,</p>
-        <p style="margin:0 0 24px;font-size:14px;line-height:1.5;font-weight:bold;color:#172b4d;">Procurement Team<br>Gestro Global Consult Ltd</p>
-      </td></tr>
-      <tr><td style="padding:14px 30px;background:#f7f9fc;border-top:1px solid #e8edf3;font-size:11px;line-height:1.5;color:#8793a3;">This message was generated by ProcureAI for procurement communication. Please reply directly to this email with your quotation or clarification.</td></tr>
-    </table>
-  </body>
-</html>"""
+    technical_html = (
+        f"<h3>Additional information / technical specifications</h3><p style='white-space:pre-wrap'>{esc(additional_information)}</p>"
+        if additional_information else ""
+    )
+    html_body = f"""<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#f3f5f8;font-family:Arial,sans-serif;color:#243044">
+    <main style="max-width:680px;margin:auto;background:#fff;padding:28px">
+      <h2>Request for Quotation</h2>
+      <p>Dear <b>{esc(supplier_name)}</b>,</p>
+      <p>Gestro Global Consult Ltd invites you to review this procurement requirement and submit or confirm your quotation.</p>
+      <table role="presentation" style="width:100%;border-collapse:collapse">
+        <tr><td>RFQ reference</td><td>{esc(request_code)}</td></tr>
+        <tr><td>Item / material</td><td>{esc(material)}</td></tr>
+        <tr><td>Category</td><td>{esc(category)}</td></tr>
+        <tr><td>Required quantity</td><td>{esc(quantity)}</td></tr>
+        <tr><td>Delivery location</td><td>{esc(site)}</td></tr>
+        <tr><td>Required delivery date</td><td>{esc(required_by)}</td></tr>
+      </table>
+      {technical_html}
+      <p>Please reply with your unit price, total price, applicable taxes and charges, delivery lead time, payment terms, and quotation validity. Clearly state any exclusions or deviations.</p>
+      <p><b>Important:</b> This RFQ is an invitation to quote only. It is not a purchase order, award, contract or authority to supply.</p>
+      <p>Kind regards,<br><b>Procurement Team<br>Gestro Global Consult Ltd</b></p>
+    </main></body></html>"""
+
+    message = EmailMessage()
+    message["Subject"] = f"Request for Quotation (RFQ) {request_code} – {material}"
+    message["To"] = recipient
     message.set_content(body_text)
     message.add_alternative(html_body, subtype="html")
-
-    # Gmail API uses HTTPS, avoiding Railway's restricted outbound SMTP ports.
-    if os.getenv("EMAIL_PROVIDER", "").strip().lower() == "gmail":
-        client_id = os.getenv("GMAIL_CLIENT_ID", "").strip()
-        client_secret = os.getenv("GMAIL_CLIENT_SECRET", "").strip()
-        refresh_token = os.getenv("GMAIL_REFRESH_TOKEN", "").strip()
-        gmail_sender = os.getenv("GMAIL_SENDER_EMAIL", "").strip()
-        if not all((client_id, client_secret, refresh_token, gmail_sender)):
-            raise HTTPException(status_code=503, detail="Gmail delivery is selected but its OAuth credentials are incomplete. Configure GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN and GMAIL_SENDER_EMAIL in Railway.")
-        message["From"] = gmail_sender
-        token_payload = urllib.parse.urlencode({
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "refresh_token": refresh_token,
-            "grant_type": "refresh_token",
-        }).encode("utf-8")
-        token_request = urllib.request.Request(
-            "https://oauth2.googleapis.com/token",
-            data=token_payload,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            method="POST",
-        )
-        stage = "OAuth refresh-token exchange"
-        try:
-            with urllib.request.urlopen(token_request, timeout=25) as response:
-                token_data = json.loads(response.read().decode("utf-8"))
-            access_token = token_data.get("access_token", "")
-            if not access_token:
-                raise HTTPException(status_code=502, detail="Google OAuth token refresh succeeded without an access token. Reconnect the Gmail account.")
-            raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
-            gmail_payload = json.dumps({"raw": raw_message}).encode("utf-8")
-            gmail_request = urllib.request.Request(
-                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
-                data=gmail_payload,
-                headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
-                method="POST",
-            )
-            stage = "Gmail API send"
-            with urllib.request.urlopen(gmail_request, timeout=25) as response:
-                if response.status < 200 or response.status >= 300:
-                    raise HTTPException(status_code=502, detail=f"Gmail API returned HTTP {response.status}.")
-            return
-        except urllib.error.HTTPError as exc:
-            try:
-                error_body = json.loads(exc.read().decode("utf-8", "replace"))
-            except Exception:
-                error_body = {}
-            error_info = error_body.get("error", {}) if isinstance(error_body, dict) else {}
-            if isinstance(error_info, str):
-                error_code = error_info
-                error_description = error_body.get("error_description", "")
-            elif isinstance(error_info, dict):
-                error_code = error_info.get("status") or error_info.get("code") or error_info.get("error", "")
-                error_description = error_info.get("message", "")
-            else:
-                error_code = ""
-                error_description = ""
-            safe_description = " ".join(str(error_description).split())[:240]
-            diagnostic = f"{stage} failed with HTTP {exc.code}"
-            if error_code:
-                diagnostic += f" ({str(error_code)[:80]})"
-            if safe_description:
-                diagnostic += f": {safe_description}"
-            raise HTTPException(status_code=502, detail=diagnostic)
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise HTTPException(status_code=502, detail="Could not reach Google Gmail over HTTPS. Check Railway outbound connectivity and try again.")
-
-    # Optional Resend HTTPS provider remains available when explicitly selected.
-    if os.getenv("EMAIL_PROVIDER", "").strip().lower() == "resend" or (not os.getenv("EMAIL_PROVIDER", "").strip() and os.getenv("RESEND_API_KEY", "").strip()):
-        resend_key = os.getenv("RESEND_API_KEY", "").strip()
-        resend_sender = os.getenv("RESEND_FROM_EMAIL", "").strip()
-        if not resend_key or not resend_sender:
-            raise HTTPException(status_code=503, detail="Resend delivery is selected but its API key or verified sender is missing.")
-        payload = json.dumps({
-            "from": resend_sender,
-            "to": [recipient],
-            "subject": str(message["Subject"]),
-            "text": body_text,
-            "html": html_body,
-        }).encode("utf-8")
-        request = urllib.request.Request(
-            "https://api.resend.com/emails",
-            data=payload,
-            headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=25) as response:
-                if response.status < 200 or response.status >= 300:
-                    raise HTTPException(status_code=502, detail=f"Email provider returned HTTP {response.status}. Check the Resend API key and verified sender.")
-            return
-        except urllib.error.HTTPError as exc:
-            status = exc.code
-            if status in (401, 403):
-                detail = "Resend rejected the API key. Check RESEND_API_KEY in Railway Variables."
-            elif status == 422:
-                detail = "Resend rejected the sender or recipient. Verify RESEND_FROM_EMAIL and the sending domain in Resend."
-            else:
-                detail = f"Resend email request failed with HTTP {status}. Check the Resend dashboard."
-            raise HTTPException(status_code=502, detail=detail)
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise HTTPException(status_code=502, detail="Could not reach the email provider over HTTPS. Check Railway outbound connectivity and try again.")
-
-    if not all((host, username, password, sender)):
-        raise HTTPException(status_code=503, detail="Supplier email is not configured. Select EMAIL_PROVIDER=gmail and add Gmail OAuth credentials, or configure another supported email provider.")
-    message["From"] = sender
-    port = int(os.getenv("SMTP_PORT", "587"))
-    use_ssl = os.getenv("SMTP_USE_SSL", "false").lower() == "true"
-    use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
-    try:
-        if use_ssl:
-            with smtplib.SMTP_SSL(host, port, timeout=25, context=ssl.create_default_context()) as server:
-                server.login(username, password)
-                server.send_message(message)
-        else:
-            with smtplib.SMTP(host, port, timeout=25) as server:
-                server.ehlo()
-                if use_tls:
-                    server.starttls(context=ssl.create_default_context())
-                    server.ehlo()
-                server.login(username, password)
-                server.send_message(message)
-    except smtplib.SMTPAuthenticationError:
-        raise HTTPException(status_code=502, detail="SMTP authentication failed. Check the mailbox username and app password.")
-    except smtplib.SMTPResponseException as exc:
-        raise HTTPException(status_code=502, detail=f"SMTP server rejected the request with code {exc.smtp_code}. Check the SMTP account and sender settings.")
-    except (smtplib.SMTPException, OSError, ValueError):
-        raise HTTPException(status_code=502, detail="SMTP connection failed before the email could be sent. Your hosting provider may restrict outbound SMTP; use Gmail API or another HTTPS email provider.")
-
+    _deliver_supplier_email(message, recipient, body_text, html_body)
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -640,7 +498,12 @@ def _session_record(token: str):
         return None
     with connect_master() as db:
         return db.execute(
-            "SELECT username,csrf_hash,expires_at,tenant_id FROM auth_sessions WHERE token_hash=? AND expires_at>?",
+            """SELECT s.username,s.csrf_hash,s.expires_at,s.tenant_id,
+                COALESCE(u.role,CASE WHEN s.tenant_id='default' THEN 'admin' ELSE '' END) AS role
+                FROM auth_sessions s
+                LEFT JOIN procureai_workspace_users u
+                  ON u.tenant_id=s.tenant_id AND lower(u.email)=lower(s.username)
+                WHERE s.token_hash=? AND s.expires_at>?""",
             (_token_hash(token), int(time.time())),
         ).fetchone()
 
@@ -720,7 +583,10 @@ def _origin_allowed(origin: str | None) -> bool:
 async def require_browser_session(request: Request, call_next):
     path = request.url.path
     public_auth = {
-        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify"
+        "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify",
+        # Provider webhooks authenticate with their own signed raw-body secret,
+        # not a browser session or CSRF cookie.
+        "/api/billing/webhooks/bachs",
     }
     tenant_context = None
     public_supplier_portal = path.startswith("/supplier-portal/") or path.startswith("/api/supplier-portal/")
@@ -743,6 +609,14 @@ async def require_browser_session(request: Request, call_next):
         session = _session_record(request.cookies.get(SESSION_COOKIE, ""))
         if not session:
             return JSONResponse({"detail": "Authentication required"}, status_code=401, headers={"Cache-Control": "no-store"})
+        role = str(session["role"] or "").strip().casefold()
+        # Until the product's role/permission matrix is implemented, fail closed:
+        # only explicitly provisioned administrators may use workspace APIs.
+        if role != "admin":
+            return JSONResponse(
+                {"detail": "This workspace role does not yet have an enabled permission policy. Contact your workspace administrator."},
+                status_code=403, headers={"Cache-Control": "no-store"},
+            )
         tenant_id = session["tenant_id"] or "default"
         try:
             tenant_context = set_database_path(_tenant_database_path(tenant_id))
@@ -754,6 +628,7 @@ async def require_browser_session(request: Request, call_next):
         except HTTPException as exc:
             return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers={"Cache-Control": "no-store"})
         request.state.auth_user = session["username"]
+        request.state.auth_role = role
         request.state.auth_tenant_id = tenant_id
         request.state.auth_company_name = tenant["company_name"]
         if request.method not in ("GET", "HEAD"):
@@ -792,6 +667,7 @@ def startup():
     dashboard_module.init_db()
     init_store()
     _init_auth_store()
+    init_billing_store()
     if os.getenv("PROCUREAI_AUTO_BACKUP", "true").strip().lower() in ("1", "true", "yes", "on"):
         app.state.database_backup_task = asyncio.create_task(_scheduled_database_backups())
     with connect() as db:
@@ -1351,6 +1227,9 @@ def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Respo
             if purpose == "register":
                 db.execute("INSERT INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at) VALUES(?,?,?,'active',?)",
                     (tenant_id,profile["company_name"],str(database_path),_now()))
+                # Create the 14-day trial in the same master-DB transaction as the
+                # tenant and first admin user. Registration cannot commit partially.
+                create_trial_in_transaction(db, tenant_id, profile.get("currency", "NGN"))
                 db.execute("INSERT INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at) VALUES(?,?,?,'admin',?)",
                     (tenant_id,email,pending.get("full_name",""),_now()))
             user = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
@@ -1642,17 +1521,41 @@ def recommend_supplier(payload: RecommendationRequest):
 def create_award_proposal(quotation_id: str, requested_by: str = Form(...)):
     now, po = _now(), "PO-" + datetime.utcnow().strftime("%Y") + "-" + uuid.uuid4().hex[:8].upper()
     with connect() as db:
+        # The unique quotation_id index is the final safeguard, while the write
+        # lock makes the duplicate check and proposal insert one atomic operation.
+        db.execute("BEGIN IMMEDIATE")
         quote = db.execute("SELECT * FROM workflow_quotations WHERE quotation_id=?", (quotation_id,)).fetchone()
         if not quote:
             raise HTTPException(status_code=404, detail="Quotation not found")
+        existing = db.execute(
+            "SELECT po_number,status FROM workflow_purchase_orders WHERE quotation_id=?",
+            (quotation_id,),
+        ).fetchone()
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Purchase-order proposal {existing['po_number']} already exists for this quotation.",
+            )
         _require_buyer_confirmation(db, quote["project_id"])
         _require_verified_workflow_supplier(db, quote["supplier_id"])
         if quote["technical_status"] != "compliant":
             raise HTTPException(status_code=409, detail="Technical compliance must be reviewed and marked compliant before creating a purchase-order proposal.")
-        db.execute("""INSERT INTO workflow_purchase_orders
-            (po_number,project_id,quotation_id,supplier_id,total_amount,currency,status,requested_by,created_at)
-            VALUES(?,?,?,?,?,?,'pending_approval',?,?)""",
-            (po,quote["project_id"],quotation_id,quote["supplier_id"],quote["total_amount"],quote["currency"],requested_by,now))
+        try:
+            db.execute("""INSERT INTO workflow_purchase_orders
+                (po_number,project_id,quotation_id,supplier_id,total_amount,currency,status,requested_by,created_at)
+                VALUES(?,?,?,?,?,?,'pending_approval',?,?)""",
+                (po,quote["project_id"],quotation_id,quote["supplier_id"],quote["total_amount"],quote["currency"],requested_by,now))
+        except sqlite3.IntegrityError:
+            existing = db.execute(
+                "SELECT po_number FROM workflow_purchase_orders WHERE quotation_id=?",
+                (quotation_id,),
+            ).fetchone()
+            if existing:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Purchase-order proposal {existing['po_number']} already exists for this quotation.",
+                )
+            raise HTTPException(status_code=409, detail="Purchase-order number conflict. Retry the proposal.")
     return {"success":True,"purchase_order":{"po_number":po,"status":"pending_approval","total_amount":quote["total_amount"],"currency":quote["currency"]}}
 
 
@@ -1983,12 +1886,23 @@ def dashboard_delete_supplier(supplier_id: int, request: Request):
         current = db.execute("SELECT id,name,city FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
         if not current:
             raise HTTPException(status_code=404, detail="Seller not found")
-        # Preserve procurement history: a supplier with quotations or purchase orders cannot be hard-deleted.
+        # Preserve all supplier history, including invitations that have not
+        # produced a quotation yet.
         quote_count = db.execute("SELECT COUNT(*) FROM quotes WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
-        if quote_count:
-            order_count = db.execute("""SELECT COUNT(*) FROM orders o
-                JOIN quotes q ON q.id=o.quote_id WHERE q.supplier_id=?""", (supplier_id,)).fetchone()[0]
-            raise HTTPException(status_code=409, detail=f"This seller has {quote_count} linked quotation(s) and {order_count} purchase-order record(s). Keep the seller record to preserve procurement history.")
+        order_count = db.execute("SELECT COUNT(*) FROM orders WHERE supplier_id=?", (supplier_id,)).fetchone()[0]
+        invite_count = 0
+        invites_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='supplier_rfq_invites'"
+        ).fetchone()
+        if invites_table:
+            invite_count = db.execute(
+                "SELECT COUNT(*) FROM supplier_rfq_invites WHERE supplier_id=?", (supplier_id,)
+            ).fetchone()[0]
+        if quote_count or order_count or invite_count:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This seller has {quote_count} quotation(s), {order_count} purchase-order record(s), and {invite_count} RFQ invitation(s). Keep the seller record to preserve procurement history.",
+            )
         db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
             entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
@@ -2038,6 +1952,8 @@ def dashboard_send_po_overview(order_id: int, request: Request):
             JOIN requests r ON r.id=o.request_id WHERE o.id=?""", (order_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Purchase order not found")
+        if row["status"] != "Approved":
+            raise HTTPException(status_code=409, detail="Send the seller overview only after the purchase order has been approved. A pending proposal is not authority to supply.")
         existing = db.execute("SELECT recipient,sent_at FROM supplier_po_overview_emails WHERE order_id=?", (order_id,)).fetchone()
         if existing:
             return {"success": True, "already_sent": True, "recipient": existing["recipient"], "sent_at": existing["sent_at"]}
@@ -2106,7 +2022,17 @@ def dashboard_delete_request(request_id: int, request: Request):
         if not row:
             raise HTTPException(status_code=404, detail="Purchase request not found")
         quote_count = db.execute("SELECT COUNT(*) FROM quotes WHERE request_id=?", (request_id,)).fetchone()[0]
+        linked_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (request_id,)).fetchone()
+        if linked_project and linked_project["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Keep its purchase requests and quotations for project history.")
         order_count = db.execute("SELECT COUNT(*) FROM orders WHERE request_id=?", (request_id,)).fetchone()[0]
+        if order_count:
+            raise HTTPException(
+                status_code=409,
+                detail="This purchase request has a purchase-order record. Keep it for approval, invoice and audit history instead of deleting it.",
+            )
         db.execute("DELETE FROM orders WHERE request_id=?", (request_id,))
         db.execute("DELETE FROM project_quotations WHERE quote_id IN (SELECT id FROM quotes WHERE request_id=?)", (request_id,))
         db.execute("DELETE FROM quotes WHERE request_id=?", (request_id,))
@@ -2322,8 +2248,16 @@ def dashboard_create_quote(payload: DashboardQuotePayload):
         # Serialize the duplicate check and insert so simultaneous manual submissions
         # cannot create two quotations for the same supplier/request pair.
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM requests WHERE id=?", (payload.request_id,)).fetchone():
+        request_row = db.execute("""SELECT r.status,p.status AS project_status
+            FROM requests r LEFT JOIN project_purchase_requests pr ON pr.request_id=r.id
+            LEFT JOIN projects p ON p.project_id=pr.project_id WHERE r.id=?""",
+            (payload.request_id,)).fetchone()
+        if not request_row:
             raise HTTPException(status_code=404, detail="Purchase request not found")
+        if request_row["status"] != "Open":
+            raise HTTPException(status_code=409, detail="This purchase request is no longer accepting quotations.")
+        if request_row["project_status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
         if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (payload.supplier_id,)).fetchone():
             raise HTTPException(status_code=404, detail="Supplier not found")
         if db.execute("SELECT 1 FROM quotes WHERE request_id=? AND supplier_id=?", (payload.request_id,payload.supplier_id)).fetchone():
@@ -2342,9 +2276,23 @@ def dashboard_update_quote(quote_id: int, payload: DashboardQuotePayload, reques
     with dashboard_module.connect() as db:
         current = db.execute("SELECT * FROM quotes WHERE id=?", (quote_id,)).fetchone()
         if not current: raise HTTPException(status_code=404, detail="Quotation not found")
+        if payload.request_id != current["request_id"] or payload.supplier_id != current["supplier_id"]:
+            raise HTTPException(status_code=409, detail="A quotation cannot be reassigned to another supplier or purchase request. Create a new quotation to preserve project and audit links.")
         if db.execute("SELECT 1 FROM orders WHERE quote_id=? LIMIT 1", (quote_id,)).fetchone():
             raise HTTPException(status_code=409, detail="This quotation already has a purchase-order proposal. It is locked to preserve approval and audit history.")
-        if not db.execute("SELECT 1 FROM requests WHERE id=?", (payload.request_id,)).fetchone(): raise HTTPException(status_code=404, detail="Purchase request not found")
+        current_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (current["request_id"],)).fetchone()
+        if current_project and current_project["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
+        target_request = db.execute("""SELECT r.status,p.status AS project_status FROM requests r
+            LEFT JOIN project_purchase_requests pr ON pr.request_id=r.id
+            LEFT JOIN projects p ON p.project_id=pr.project_id WHERE r.id=?""",
+            (payload.request_id,)).fetchone()
+        if not target_request: raise HTTPException(status_code=404, detail="Purchase request not found")
+        if target_request["status"] != "Open": raise HTTPException(status_code=409, detail="This purchase request is no longer accepting quotations.")
+        if target_request["project_status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
         if not db.execute("SELECT 1 FROM suppliers WHERE id=?", (payload.supplier_id,)).fetchone(): raise HTTPException(status_code=404, detail="Supplier not found")
         duplicate = db.execute("SELECT id FROM quotes WHERE request_id=? AND supplier_id=? AND id<>?", (payload.request_id,payload.supplier_id,quote_id)).fetchone()
         if duplicate: raise HTTPException(status_code=409, detail="This supplier already has another quotation recorded for this purchase request.")
@@ -2368,6 +2316,11 @@ def dashboard_delete_quote(quote_id: int, request: Request):
         if not current: raise HTTPException(status_code=404, detail="Quotation not found")
         if db.execute("SELECT 1 FROM orders WHERE quote_id=? LIMIT 1", (quote_id,)).fetchone():
             raise HTTPException(status_code=409, detail="This quotation has a linked purchase-order proposal and cannot be deleted. Keep it for approval and audit history.")
+        linked_project = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id IN
+            (SELECT request_id FROM quotes WHERE id=?)""", (quote_id,)).fetchone()
+        if linked_project and linked_project["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. Its quotations are read-only.")
         _ensure_supplier_request_email_table(db)
         email_removed = db.execute("DELETE FROM supplier_request_emails WHERE quote_id=?", (quote_id,)).rowcount
         project_links_removed = db.execute("DELETE FROM project_quotations WHERE quote_id=?", (quote_id,)).rowcount
@@ -2383,6 +2336,7 @@ def dashboard_delete_quote(quote_id: int, request: Request):
 def dashboard_create_order_from_analysis(payload: AnalysisPurchaseOrderPayload, request: Request):
     now = datetime.utcnow().isoformat()
     with dashboard_module.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         quote = db.execute("""SELECT q.*, s.name AS supplier_name, s.status AS supplier_status,
             s.rating AS supplier_rating, r.code AS request_code, r.material, r.category,
             r.quantity, r.unit, r.site, r.required_by, r.status AS request_status
@@ -2391,6 +2345,11 @@ def dashboard_create_order_from_analysis(payload: AnalysisPurchaseOrderPayload, 
             (payload.quote_id,)).fetchone()
         if not quote:
             raise HTTPException(status_code=404, detail="Quotation not found")
+        project_state = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (quote["request_id"],)).fetchone()
+        if project_state and project_state["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. New purchase orders cannot be created from its quotations.")
         _require_request_buyer_confirmation(db, int(quote["request_id"]))
         supplier_status = (quote["supplier_status"] or "").strip().casefold()
         if supplier_status not in {"verified", "active"} or "[fictional demo]" in quote["supplier_name"].casefold():
@@ -2447,12 +2406,18 @@ def dashboard_create_order_from_analysis(payload: AnalysisPurchaseOrderPayload, 
 @app.post("/api/orders", status_code=201)
 def dashboard_create_order(payload: DashboardOrderPayload, request: Request):
     with dashboard_module.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         req = db.execute("SELECT * FROM requests WHERE id=?", (payload.request_id,)).fetchone()
         quote = db.execute("SELECT * FROM quotes WHERE request_id=? AND supplier_id=? ORDER BY id DESC LIMIT 1",
                            (payload.request_id,payload.supplier_id)).fetchone()
         supplier = db.execute("SELECT * FROM suppliers WHERE id=?", (payload.supplier_id,)).fetchone()
         if not req or not quote or not supplier:
             raise HTTPException(status_code=404, detail="A matching request, supplier and quotation are required")
+        project_state = db.execute("""SELECT p.status FROM project_purchase_requests pr
+            JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",
+            (payload.request_id,)).fetchone()
+        if project_state and project_state["status"] in ("completed", "terminated"):
+            raise HTTPException(status_code=409, detail="This project is closed. New purchase orders cannot be created from its quotations.")
         _require_request_buyer_confirmation(db, int(payload.request_id))
         supplier_status = str(supplier["status"] or "").strip().casefold()
         if supplier_status not in {"verified", "active"} or "[fictional demo]" in str(supplier["name"]).casefold():
@@ -2548,36 +2513,83 @@ def dashboard_invoices():
 @app.post("/api/orders/{order_id}/invoice", status_code=201)
 def dashboard_create_invoice(order_id: int, request: Request):
     now = datetime.utcnow().isoformat()
-    with dashboard_module.connect() as db:
-        _ensure_invoice_table(db)
-        order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
-        if not order:
-            raise HTTPException(status_code=404, detail="Purchase order not found")
-        if order["status"] != "Approved":
-            raise HTTPException(status_code=409, detail="An invoice can only be generated from an approved purchase order.")
-        existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
-        if existing:
-            raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
-        count = db.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]
-        issue_date = date.today()
-        due_date = issue_date + timedelta(days=max(0, int(order["payment_days"] or 0)))
-        invoice_number = f"INV-{datetime.utcnow():%y%m%d}-{count+1:03d}"
-        cur = db.execute("""INSERT INTO invoices
-            (order_id,invoice_number,issue_date,due_date,status,created_by,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?)""",
-            (order_id,invoice_number,issue_date.isoformat(),due_date.isoformat(),"Unpaid",
-             getattr(request.state,"auth_user",""),now,now))
-        invoice_id = cur.lastrowid
-        db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
-            entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
-            details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
-        db.execute("""INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at)
-            VALUES(?,?,?,?,?,?)""",
-            (getattr(request.state,"auth_user",""),"create","invoice",str(invoice_id),
-             json.dumps({"invoice_number":invoice_number,"order_code":order["code"],"total":None}),now))
-    return {"success":True,"invoice_id":invoice_id,"invoice_number":invoice_number,"status":"Unpaid"}
+    tenant_id = str(getattr(request.state, "auth_tenant_id", "") or "")
+    if not tenant_id:
+        raise HTTPException(status_code=401, detail="Authenticated workspace required")
+    credit_consumed = False
+    reserved_period_start = None
+    try:
+        # Do the fast read-only checks before reserving a credit. For the legacy
+        # default workspace, the master and tenant databases are the same file.
+        with dashboard_module.connect() as db:
+            _ensure_invoice_table(db)
+            order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
+            if not order:
+                raise HTTPException(status_code=404, detail="Purchase order not found")
+            if order["status"] != "Approved":
+                raise HTTPException(status_code=409, detail="An invoice can only be generated from an approved purchase order.")
+            existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
 
+        # Reserve outside the tenant write transaction. This avoids attempting
+        # to acquire a second SQLite write lock when tenant_id='default' and the
+        # master and tenant database paths point to the same SQLite file.
+        try:
+            reservation = consume_invoice_credit(tenant_id)
+            reserved_period_start = reservation.get("period_start")
+            credit_consumed = True
+        except ValueError as exc:
+            # A concurrent request may have completed the invoice while this
+            # request was checking quota. Prefer the duplicate conflict response.
+            with dashboard_module.connect() as db:
+                existing = db.execute("SELECT invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+            raise HTTPException(status_code=402, detail=str(exc))
+
+        # Recheck under a serialized tenant transaction before allocating the
+        # invoice number and inserting. A racing duplicate releases its reservation.
+        with dashboard_module.connect() as db:
+            _ensure_invoice_table(db)
+            db.execute("BEGIN IMMEDIATE")
+            order = db.execute("SELECT id,code,status,payment_days FROM orders WHERE id=?", (order_id,)).fetchone()
+            if not order:
+                raise HTTPException(status_code=404, detail="Purchase order not found")
+            if order["status"] != "Approved":
+                raise HTTPException(status_code=409, detail="An invoice can only be generated from an approved purchase order.")
+            existing = db.execute("SELECT id,invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+            if existing:
+                raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+            count = db.execute("SELECT COUNT(*) FROM invoices").fetchone()[0]
+            issue_date = date.today()
+            due_date = issue_date + timedelta(days=max(0, int(order["payment_days"] or 0)))
+            invoice_number = f"INV-{datetime.utcnow():%y%m%d}-{count+1:03d}"
+            try:
+                cur = db.execute("""INSERT INTO invoices
+                    (order_id,invoice_number,issue_date,due_date,status,created_by,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                    (order_id,invoice_number,issue_date.isoformat(),due_date.isoformat(),"Unpaid",
+                     getattr(request.state,"auth_user",""),now,now))
+            except sqlite3.IntegrityError:
+                existing = db.execute("SELECT invoice_number FROM invoices WHERE order_id=?", (order_id,)).fetchone()
+                if existing:
+                    raise HTTPException(status_code=409, detail=f"Invoice {existing['invoice_number']} already exists for this purchase order.")
+                raise HTTPException(status_code=409, detail="Invoice number conflict. Retry the invoice creation.")
+            invoice_id = cur.lastrowid
+            db.execute("""CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL,
+                entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
+            db.execute("""INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at)
+                VALUES(?,?,?,?,?,?)""",
+                (getattr(request.state,"auth_user",""),"create","invoice",str(invoice_id),
+                 json.dumps({"invoice_number":invoice_number,"order_code":order["code"],"total":None}),now))
+        return {"success":True,"invoice_id":invoice_id,"invoice_number":invoice_number,"status":"Unpaid"}
+    except Exception:
+        if credit_consumed:
+            release_invoice_credit(tenant_id, period_start=reserved_period_start)
+        raise
 @app.get("/api/invoices/{invoice_id}")
 def dashboard_invoice_detail(invoice_id: int):
     with dashboard_module.connect() as db:
@@ -2989,6 +3001,11 @@ def complete_project(project_id: str, payload: ProjectCompletionPayload, request
             raise HTTPException(status_code=409, detail="This project is already closed or archived.")
         if project["status"] == "cancelled":
             raise HTTPException(status_code=409, detail="A cancelled project cannot be marked as completed.")
+        pending_orders = db.execute("""SELECT COUNT(*) FROM orders o
+            JOIN project_purchase_requests pr ON pr.request_id=o.request_id
+            WHERE pr.project_id=? AND o.status='Pending approval'""", (project_id,)).fetchone()[0]
+        if pending_orders:
+            raise HTTPException(status_code=409, detail="Resolve pending purchase-order approvals before completing this project.")
         db.execute("""INSERT INTO project_closures(project_id,completed_at,closed_by,completion_note,progress_at_close)
             VALUES(?,?,?,?,?)""",
             (project_id,now,actor,payload.completion_note.strip(),float(project["progress_percent"] or 0)))
@@ -3017,6 +3034,11 @@ def terminate_project(project_id: str, payload: ProjectTerminationPayload, reque
             raise HTTPException(status_code=409, detail="This project has already been terminated.")
         if project["status"] == "completed":
             raise HTTPException(status_code=409, detail="A completed project cannot be terminated. Its completion record is already final.")
+        pending_orders = db.execute("""SELECT COUNT(*) FROM orders o
+            JOIN project_purchase_requests pr ON pr.request_id=o.request_id
+            WHERE pr.project_id=? AND o.status='Pending approval'""", (project_id,)).fetchone()[0]
+        if pending_orders:
+            raise HTTPException(status_code=409, detail="Resolve pending purchase-order approvals before terminating this project.")
         db.execute("""CREATE TABLE IF NOT EXISTS project_terminations (
             project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
             terminated_at TEXT NOT NULL,
@@ -3301,6 +3323,11 @@ def get_dashboard_analysis(request_id: int):
 @app.get("/")
 def index():
     return FileResponse(BASE_DIR / "static" / "index.html")
+
+
+@app.get("/billing")
+def billing_page():
+    return FileResponse(BASE_DIR / "static" / "billing.html")
 
 
 @app.get("/manifest.webmanifest")
