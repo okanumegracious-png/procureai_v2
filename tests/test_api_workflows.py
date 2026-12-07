@@ -788,6 +788,16 @@ def test_workflow_award_proposal_is_single_per_quotation(authenticated_client):
             "INSERT INTO workflow_projects(project_id,summary,status,created_at,updated_at) VALUES(?,?,?,?,?)",
             ("po-proposal-guard", "PO proposal guard", "created", now, now),
         )
+        db.execute("""CREATE TABLE IF NOT EXISTS buyer_confirmations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+            buyer_name TEXT NOT NULL, organisation TEXT NOT NULL DEFAULT '',
+            channel TEXT NOT NULL, status TEXT NOT NULL,
+            requirements_confirmed TEXT NOT NULL,
+            budget_delivery_accepted TEXT NOT NULL,
+            comments TEXT NOT NULL DEFAULT '', recorded_by TEXT NOT NULL,
+            recorded_at TEXT NOT NULL
+        )""")
         db.execute(
             """INSERT INTO buyer_confirmations
                (project_id,buyer_name,organisation,channel,status,requirements_confirmed,
