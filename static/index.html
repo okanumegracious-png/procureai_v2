@@ -152,17 +152,17 @@
       <section class="project-trends-panel" id="projectTrendsPanel"><div class="project-loading">Loading project completion trends…</div></section>
       <div class="content-grid">
         <section class="panel requests-panel">
-          <div class="panel-heading"><div><h2>Recent purchase requests</h2><p>Material demand across active projects · Select a row to view full details</p></div><button class="text-btn" data-goto="requests">View all →</button></div>
+          <div class="panel-heading"><div><h2>Recent purchase requests</h2><p>Material demand across active projects · Select a row to view full details</p></div><button class="text-btn" data-goto="requests">View all <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button></div>
           <div class="table-wrap"><table><thead><tr><th>REQUEST</th><th>MATERIAL</th><th>QUANTITY</th><th>REQUIRED BY</th><th>PRIORITY</th><th>STATUS</th></tr></thead><tbody id="recentRequests"></tbody></table></div>
         </section>
         <section class="panel supplier-panel">
-          <div class="panel-heading"><div><h2>Supplier performance</h2><p>Highest-rated suppliers · Select a supplier to view its record</p></div><button class="text-btn" data-goto="suppliers">All suppliers →</button></div>
+          <div class="panel-heading"><div><h2>Supplier performance</h2><p>Highest-rated suppliers · Select a supplier to view its record</p></div><button class="text-btn" data-goto="suppliers">All suppliers <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button></div>
           <div id="topSuppliers" class="supplier-list"></div>
         </section>
       </div>
       <div class="content-grid lower-grid">
-        <section class="panel"><div class="panel-heading"><div><h2>Latest quotations</h2><p>Recently received supplier pricing</p></div><button class="text-btn" data-goto="quotes">Manage quotes →</button></div><div id="recentQuotes" class="quote-list"></div></section>
-        <section class="panel insight-panel"><div class="insight-mark"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div><span class="eyebrow">PROCUREMENT PRINCIPLE</span><h2>Decisions backed by evidence.</h2><p>Compare total cost, delivery risk and supplier reliability. Keep final award decisions in human hands.</p><button class="text-btn" data-goto="analysis">Explore bid analysis →</button></div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>Latest quotations</h2><p>Recently received supplier pricing</p></div><button class="text-btn" data-goto="quotes">Manage quotes <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button></div><div id="recentQuotes" class="quote-list"></div></section>
+        <section class="panel insight-panel"><div class="insight-mark"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div><span class="eyebrow">PROCUREMENT PRINCIPLE</span><h2>Decisions backed by evidence.</h2><p>Compare total cost, delivery risk and supplier reliability. Keep final award decisions in human hands.</p><button class="text-btn" data-goto="analysis">Explore bid analysis <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button></div></section>
       </div>
     </section>
 
@@ -279,7 +279,7 @@
 </div>
 
 <div class="modal-backdrop" id="projectModal"><div class="modal project-create-modal">
-  <div class="modal-head"><div><span class="eyebrow">PROJECT SETUP</span><h2>Create project workspace</h2><p class="subheading">Add the client brief, accountable procurement lead and delivery dates.</p></div><button class="close" type="button" data-close aria-label="Close project form">×</button></div>
+  <div class="modal-head"><div><span class="eyebrow">PROJECT SETUP</span><h2>Create project workspace</h2><p class="subheading">Add the client brief, accountable procurement lead and delivery dates.</p></div><button class="close" type="button" data-close aria-label="Close project form"><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
   <form id="projectForm" class="form-grid">
     <label class="wide">Project title<input name="title" required minlength="2" maxlength="220" placeholder="e.g. Industrial generator overhaul — Site A"></label>
     <label>Client / agency name<input name="client_name" maxlength="200" placeholder="Client or commissioning agency"></label>
@@ -299,7 +299,7 @@
     <div class="form-actions wide"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="submit" class="btn btn-primary">Create workspace</button></div>
   </form>
 </div></div>
-<div class="modal-backdrop" id="supplierModal"><div class="modal supplier-modal"><div class="modal-head"><div><span class="eyebrow">SUPPLIER NETWORK</span><h2 id="supplierModalTitle">Add seller information</h2><p class="subheading" id="supplierModalDescription">Capture the seller's identity and technical capabilities. New sellers start unverified.</p></div><button class="close" data-close>×</button></div>
+<div class="modal-backdrop" id="supplierModal"><div class="modal supplier-modal"><div class="modal-head"><div><span class="eyebrow">SUPPLIER NETWORK</span><h2 id="supplierModalTitle">Add seller information</h2><p class="subheading" id="supplierModalDescription">Capture the seller's identity and technical capabilities. New sellers start unverified.</p></div><button class="close" data-close><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
 <form id="supplierForm" class="form-grid">
 <label class="wide">Business / seller name<input name="name" required minlength="2" maxlength="200" placeholder="Registered or trading name"></label>
 <label>City / location<input name="city" required placeholder="e.g. Port Harcourt, Rivers State"></label>
@@ -314,7 +314,7 @@
 <label class="wide">Verification status<select name="status"><option>Pending verification</option><option>Active</option><option>Verified</option><option>Demo / Unverified</option></select><small>Only choose Verified after completing your own checks.</small></label>
 <div class="form-actions wide"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" type="submit">Save seller</button></div>
 </form></div></div>
-<div class="modal-backdrop" id="requestModal"><div class="modal request-modal"><div class="modal-head"><div><span class="eyebrow">DEMAND MANAGEMENT</span><h2>Create purchase request</h2></div><button class="close" data-close>×</button></div>
+<div class="modal-backdrop" id="requestModal"><div class="modal request-modal"><div class="modal-head"><div><span class="eyebrow">DEMAND MANAGEMENT</span><h2>Create purchase request</h2></div><button class="close" data-close><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
 <form id="requestForm" class="form-grid">
 <section class="request-magic-panel wide" aria-labelledby="requestMagicTitle">
   <div class="request-magic-heading"><div class="request-magic-mark" aria-hidden="true">✦</div><div class="request-magic-copy"><span class="eyebrow">AI-ASSISTED REQUEST ENTRY</span><h3 id="requestMagicTitle">Magic purchase request extraction</h3><p>Paste a rough WhatsApp message, email or project instruction. ProcureAI will identify the request details and fill the form for you to review.</p></div><span class="request-magic-tag">No external AI API</span></div>
@@ -349,7 +349,7 @@
 <div class="form-actions wide"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create request</button></div>
 </form></div></div>
 
-<div class="modal-backdrop" id="quoteModal"><div class="modal quote-edit-modal"><div class="modal-head"><div><span class="eyebrow">QUOTATION MANAGEMENT</span><h2 id="quoteModalTitle">Add supplier quotation</h2><p class="subheading" id="quoteModalDescription">Capture the seller commercial offer against an open purchase request.</p></div><button class="close" data-close>×</button></div>
+<div class="modal-backdrop" id="quoteModal"><div class="modal quote-edit-modal"><div class="modal-head"><div><span class="eyebrow">QUOTATION MANAGEMENT</span><h2 id="quoteModalTitle">Add supplier quotation</h2><p class="subheading" id="quoteModalDescription">Capture the seller commercial offer against an open purchase request.</p></div><button class="close" data-close><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
 <div class="quote-edit-hint"><strong>Commercial record</strong><span>Check the linked request, seller and landed-cost inputs before saving. Editing resets the seller email confirmation.</span></div>
 <form id="quoteForm" class="form-grid">
 <section class="quote-magic-panel wide" aria-labelledby="quoteMagicTitle">
@@ -371,19 +371,19 @@
 <div class="form-actions wide"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="submit" class="btn btn-primary">Save quotation</button></div>
 </form></div></div>
 <div class="modal-backdrop" id="requestDetailModal"><div class="modal request-detail-modal">
-  <div class="modal-head"><div><span class="eyebrow">DEMAND MANAGEMENT</span><h2 id="requestDetailTitle">Purchase request details</h2></div><button class="close" data-close>×</button></div>
+  <div class="modal-head"><div><span class="eyebrow">DEMAND MANAGEMENT</span><h2 id="requestDetailTitle">Purchase request details</h2></div><button class="close" data-close><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
   <div id="requestDetailContent" class="request-detail-content"><p>Loading purchase request…</p></div>
 </div></div>
 <div class="modal-backdrop" id="supplierPerformanceModal"><div class="modal supplier-performance-modal">
-  <div class="modal-head"><div><span class="eyebrow">SUPPLIER NETWORK</span><h2 id="supplierPerformanceTitle">Supplier performance</h2><p class="subheading">Supplier profile, recorded delivery performance and linked procurement activity.</p></div><button class="close" data-close aria-label="Close supplier details">×</button></div>
+  <div class="modal-head"><div><span class="eyebrow">SUPPLIER NETWORK</span><h2 id="supplierPerformanceTitle">Supplier performance</h2><p class="subheading">Supplier profile, recorded delivery performance and linked procurement activity.</p></div><button class="close" data-close aria-label="Close supplier details"><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
   <div id="supplierPerformanceContent" class="supplier-performance-content"><p>Loading supplier details…</p></div>
 </div></div>
 <div class="modal-backdrop" id="quoteDetailModal"><div class="modal quote-detail-modal">
-  <div class="modal-head"><div><span class="eyebrow">QUOTATION RECORD</span><h2 id="quoteDetailTitle">Quotation details</h2></div><div class="quote-detail-head-actions"><button type="button" class="btn btn-primary" id="exportQuotePdfBtn" onclick="exportQuotePdf()" disabled><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export PDF</button><button class="close" data-close aria-label="Close quotation">×</button></div></div>
+  <div class="modal-head"><div><span class="eyebrow">QUOTATION RECORD</span><h2 id="quoteDetailTitle">Quotation details</h2></div><div class="quote-detail-head-actions"><button type="button" class="btn btn-primary" id="exportQuotePdfBtn" onclick="exportQuotePdf()" disabled><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export PDF</button><button class="close" data-close aria-label="Close quotation"><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div></div>
   <div id="quoteDetailContent" class="quote-detail-content"><p>Loading quotation…</p></div>
 </div></div>
 <div class="modal-backdrop" id="poPreviewModal"><div class="modal po-preview-modal">
-<div class="modal-head"><div><span class="eyebrow">PURCHASE ORDER PROPOSAL</span><h2>Review before generating</h2><p class="subheading">Confirm the selected quotation and commercial figures.</p></div><button class="close" data-close>×</button></div>
+<div class="modal-head"><div><span class="eyebrow">PURCHASE ORDER PROPOSAL</span><h2>Review before generating</h2><p class="subheading">Confirm the selected quotation and commercial figures.</p></div><button class="close" data-close><i class="hgi-stroke hgi-cancel-01" aria-hidden="true"></i></button></div>
 <div id="poPreviewContent" class="po-preview-content"></div>
 <div class="form-actions po-preview-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="confirmGeneratePo" disabled>Generate PO proposal</button></div>
 </div></div>
