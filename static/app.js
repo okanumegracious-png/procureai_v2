@@ -627,7 +627,7 @@ async function loadBuyerConfirmations(projectId) {
       form.hidden = true;
       const toggle = document.getElementById("toggleBuyerConfirmation");
       if (toggle) {
-        toggle.textContent = "<i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Record confirmation";
+        toggle.textContent = "Record confirmation";
         toggle.setAttribute("aria-expanded", "false");
       }
     }
