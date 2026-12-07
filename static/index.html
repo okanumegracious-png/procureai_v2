@@ -86,7 +86,7 @@
           <h3 id="workspaceCompanyName">Your company</h3>
           <p id="workspaceRegistrationNumber" class="workspace-registration-number" hidden></p>
           <p>Your projects, purchase requests, suppliers and quotations are kept in this company workspace.</p>
-          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter My Workspace <span aria-hidden="true">→</span></button>
+          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter My Workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button>
         </article>
         <article class="workspace-choice workspace-choice-new" id="adminCreateWorkspaceSection" hidden>
           <span class="workspace-choice-label">NEW COMPANY WORKSPACE</span>
@@ -141,7 +141,7 @@
     <section class="page active" id="page-overview">
       <div class="page-heading">
         <div><div class="eyebrow">TUESDAY, <span id="today"></span></div><h1>Operations overview</h1><p class="subheading">A live view of your organisation’s projects, procurement and operational decisions.</p></div>
-        <button class="btn btn-primary" data-modal="requestModal">＋ New purchase request</button>
+        <button class="btn btn-primary" data-modal="requestModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> New purchase request</button>
       </div>
       <div class="metric-grid">
         <button type="button" class="metric metric-action" data-metric-page="requests" data-metric-filter="Open" aria-label="View open purchase requests"><span class="metric-top"><span>Open requests</span><span class="metric-icon blue"><i class="hgi-stroke hgi-file-text" aria-hidden="true"></i></span></span><strong id="mRequests">—</strong><small><span class="positive">●</span> Requiring procurement action · View requests →</small></button>
@@ -169,36 +169,36 @@
     <section class="page" id="page-projects">
       <div class="page-heading project-page-heading">
         <div><div class="eyebrow">PROJECT DELIVERY CONTROL</div><h1>Project workspaces</h1><p class="subheading">Manage client commitments, procurement milestones, due dates and daily field activity in one place.</p></div>
-        <button class="btn btn-primary" data-modal="projectModal">＋ Create project</button>
+        <button class="btn btn-primary" data-modal="projectModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Create project</button>
       </div>
             <div id="projectsListView">
         <div class="project-list-toolbar"><div><h2>Managed projects</h2><p>Every project has its own overview, timeline and activity history.</p></div><div class="project-toolbar-controls"><label class="project-filter-label" for="projectStatusFilter">Show projects</label><select class="filter-select project-status-filter" id="projectStatusFilter" aria-label="Filter projects by completion status"><option value="all">All projects</option><option value="completed">Completed projects</option><option value="terminated">Terminated / archived</option><option value="uncompleted">Uncompleted projects</option></select><span class="project-list-count" id="projectCount">0 projects</span></div></div>
         <div class="project-cards-grid" id="projectCards"><div class="project-empty"><span><i class="hgi-stroke hgi-dashboard-circle" aria-hidden="true"></i></span><h3>No project workspaces yet</h3><p>Create your first project to start tracking its procurement lifecycle and daily progress.</p><button class="btn btn-primary" data-modal="projectModal">Create first project</button></div></div>
       </div>
       <div id="projectWorkspaceView" hidden>
-        <div class="project-back-row"><button type="button" class="text-btn" id="backToProjects">← All projects</button><button type="button" class="btn btn-ghost" id="recalculateProject">↻ Recalculate progress</button></div>
+        <div class="project-back-row"><button type="button" class="text-btn" id="backToProjects"><i class="hgi-stroke hgi-arrow-left-01" aria-hidden="true"></i> All projects</button><button type="button" class="btn btn-ghost" id="recalculateProject"><i class="hgi-stroke hgi-refresh" aria-hidden="true"></i> Recalculate progress</button></div>
         <div id="projectWorkspaceContent"></div>
       </div>
     </section>
 
     <section class="page" id="page-requests">
-      <div class="page-heading"><div><div class="eyebrow">DEMAND MANAGEMENT</div><h1>Purchase requests</h1><p class="subheading">Track materials, parts and services required for workshop or client jobs. Select any row to open its full record.</p></div><button class="btn btn-primary" data-modal="requestModal">＋ New request</button></div>
+      <div class="page-heading"><div><div class="eyebrow">DEMAND MANAGEMENT</div><h1>Purchase requests</h1><p class="subheading">Track materials, parts and services required for workshop or client jobs. Select any row to open its full record.</p></div><button class="btn btn-primary" data-modal="requestModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> New request</button></div>
       <section class="panel"><div class="panel-heading"><div><h2>All requests</h2><p>Filter the register or export the currently matching records.</p></div><div class="toolbar-actions"><input class="search" id="requestSearch" placeholder="Search requests…"><select class="filter-select" id="requestStatusFilter" aria-label="Filter requests by status"><option value="">All statuses</option><option>Open</option><option>Awarded</option></select><button class="btn btn-ghost" data-export="requests"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export PDF</button></div></div><div class="table-wrap"><table><thead><tr><th>REQUEST</th><th>MATERIAL</th><th>CATEGORY</th><th>QUANTITY</th><th>PROJECT / SITE</th><th>REQUIRED BY</th><th>PRIORITY</th><th>STATUS</th><th>QUOTATION STATUS</th><th></th></tr></thead><tbody id="allRequests"></tbody></table></div></section>
     </section>
 
     <section class="page" id="page-suppliers">
-      <div class="page-heading"><div><div class="eyebrow">SUPPLIER NETWORK</div><h1>Suppliers & service providers</h1><p class="subheading">Maintain seller contacts, technical capabilities and verification status.</p></div><button class="btn btn-primary" data-modal="supplierModal">＋ Add seller</button></div>
+      <div class="page-heading"><div><div class="eyebrow">SUPPLIER NETWORK</div><h1>Suppliers & service providers</h1><p class="subheading">Maintain seller contacts, technical capabilities and verification status.</p></div><button class="btn btn-primary" data-modal="supplierModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Add seller</button></div>
       <section class="panel supplier-tools"><div class="panel-heading"><div><h2>Seller directory</h2><p>Only mark a seller verified after your team has checked their identity and capability.</p></div><div class="toolbar-actions"><input class="search" id="supplierSearch" placeholder="Search sellers…"><select class="filter-select" id="supplierCategoryFilter" aria-label="Filter sellers by service category"><option value="">All service categories</option><option value="panels">Panels & distribution</option><option value="protection">Breakers & protection</option><option value="lighting">Lighting</option><option value="cables">Cables & wiring</option><option value="installation">Installation & commissioning</option><option value="supplies">Electrical supplies</option></select><select class="filter-select" id="supplierStatusFilter" aria-label="Filter sellers by status"><option value="">All statuses</option><option>Active</option><option>Pending verification</option><option>Verified</option><option>Rejected</option><option>Demo / Unverified</option></select><button class="btn btn-ghost" data-export="suppliers"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export PDF</button></div></div><div class="supplier-cards" id="supplierCards"></div></section>
     </section>
 
     <section class="page" id="page-quotes">
-      <div class="page-heading"><div><div class="eyebrow">SOURCING</div><h1>RFQs & quotations</h1><p class="subheading">Capture offers against open purchase requests.</p></div><button class="btn btn-primary" data-modal="quoteModal">＋ Add quotation</button></div>
+      <div class="page-heading"><div><div class="eyebrow">SOURCING</div><h1>RFQs & quotations</h1><p class="subheading">Capture offers against open purchase requests.</p></div><button class="btn btn-primary" data-modal="quoteModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Add quotation</button></div>
       <section class="panel"><div class="panel-heading"><div><h2>Received quotations</h2><p>Filter offers by supplier or request · Select any row to view the full quotation.</p></div><div class="toolbar-actions"><input class="search" id="quoteSearch" placeholder="Search quotations…"><button class="btn btn-ghost" data-export="quotes"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export PDF</button></div></div><div class="table-wrap"><table><thead><tr><th>SUPPLIER</th><th>REQUEST</th><th>MATERIAL</th><th>UNIT PRICE</th><th>FREIGHT</th><th>LEAD TIME</th><th>PAYMENT</th><th>DETAILS</th></tr></thead><tbody id="allQuotes"></tbody></table></div></section>
     </section>
 
     <section class="page" id="page-analysis">
       <div class="page-heading"><div><div class="eyebrow">DECISION INTELLIGENCE</div><h1>Bid analysis</h1><p class="subheading">Compare landed cost, delivery and supplier reliability before award.</p></div></div>
-      <section class="panel analysis-picker"><div><label for="analysisRequest">Select a purchase request</label><select id="analysisRequest"></select></div><button class="btn btn-primary" id="runAnalysis">Analyse quotations →</button></section>
+      <section class="panel analysis-picker"><div><label for="analysisRequest">Select a purchase request</label><select id="analysisRequest"></select></div><button class="btn btn-primary" id="runAnalysis">Analyse quotations <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button></section>
       <div id="analysisResult" class="analysis-result"><div class="empty-state"><span><i class="hgi-stroke hgi-analytics-01" aria-hidden="true"></i></span><h3>Ready to compare offers</h3><p>Select a purchase request and run the analysis to see a cost breakdown and supplier recommendation.</p></div></div>
     </section>
 
@@ -320,7 +320,7 @@
   <div class="request-magic-heading"><div class="request-magic-mark" aria-hidden="true">✦</div><div class="request-magic-copy"><span class="eyebrow">AI-ASSISTED REQUEST ENTRY</span><h3 id="requestMagicTitle">Magic purchase request extraction</h3><p>Paste a rough WhatsApp message, email or project instruction. ProcureAI will identify the request details and fill the form for you to review.</p></div><span class="request-magic-tag">No external AI API</span></div>
   <label for="requestSourceMessage">Paste purchase requirement</label>
   <textarea id="requestSourceMessage" rows="4" maxlength="12000" placeholder="Example: We need 1 main distribution panel, 400A, 415V, floor-standing metal enclosure with MCCB protection, for the mechanical workshop at Orleans Invest. Required within 14 days."></textarea>
-  <div class="request-magic-controls"><span id="requestParseStatus" role="status" aria-live="polite">Paste the requirement, then parse to populate the fields below.</span><button type="button" class="btn btn-secondary" id="parsePurchaseRequest">✦ Parse request</button></div>
+  <div class="request-magic-controls"><span id="requestParseStatus" role="status" aria-live="polite">Paste the requirement, then parse to populate the fields below.</span><button type="button" class="btn btn-secondary" id="parsePurchaseRequest"><i class="hgi-stroke hgi-magic-wand-01" aria-hidden="true"></i> Parse request</button></div>
   <div id="requestParseReview" class="request-parse-review" hidden></div>
 </section>
 <label class="wide">Project workspace<select name="project_id" id="requestProjectId" required><option value="">Select a project first</option></select><small>Every purchase request must be attached to an existing project workspace.</small></label>
@@ -356,7 +356,7 @@
   <div class="quote-magic-heading"><div><span class="quote-magic-icon" aria-hidden="true">✦</span><div><strong id="quoteMagicTitle">Magic quote extraction</strong><p>Paste the supplier's WhatsApp or email response. ProcureAI will identify the commercial details it recognises.</p></div></div><span class="quote-magic-tag">No external AI API</span></div>
   <label for="quoteSourceMessage">Supplier's original message</label>
   <textarea id="quoteSourceMessage" name="source_message" rows="4" maxlength="12000" placeholder="Example: I can supply 15,000kg of T10 at ₦780 per kg. Delivery in 4 days. Transport is ₦45,000. Payment is 70% upfront."></textarea>
-  <div class="quote-magic-actions"><span id="quoteParseStatus" role="status" aria-live="polite">Review all extracted values before saving.</span><button type="button" class="btn btn-secondary" id="parseQuoteMessage">✦ Parse message</button></div>
+  <div class="quote-magic-actions"><span id="quoteParseStatus" role="status" aria-live="polite">Review all extracted values before saving.</span><button type="button" class="btn btn-secondary" id="parseQuoteMessage"><i class="hgi-stroke hgi-magic-wand-01" aria-hidden="true"></i> Parse message</button></div>
   <div id="quoteParseReview" class="quote-parse-review" hidden></div>
   <label id="quoteExtractedLineItemLabel" class="quote-extracted-line-label" hidden>Supplier message contains multiple priced items — choose the line matching this purchase request<select id="quoteExtractedLineItem" aria-label="Choose extracted quotation line item"></select></label>
 </section>
