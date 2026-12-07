@@ -401,8 +401,8 @@ async function loadProjectTrends() {
     panel.innerHTML = `
       <div class="project-trends-head"><div><span class="eyebrow">DELIVERY PERFORMANCE</span><h2>Project completion trends</h2><p>Track projects formally closed as completed. Only closed projects count toward these figures.</p></div><div class="project-trends-total"><strong>${Number(data.completed_this_month||0)}</strong><span>completed in ${escapeHtml(data.current_month)}</span></div></div>
       <div class="project-month-feature">${featured ? `
-        <div class="project-month-cup">✦</div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH · ${escapeHtml(data.current_month)}</span><h3>${escapeHtml(featured.title)}</h3><p>${escapeHtml(featured.client_name || "Client not specified")} · Completed ${new Date(featured.completed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</p><small>Closed by ${escapeHtml(featured.closed_by || "Workspace user")}</small></div>
-      ` : `<div class="project-month-cup">✦</div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH</span><h3>No completed project yet</h3><p>Close a finished project to feature it here and include it in the monthly trends.</p></div>`}</div>
+        <div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH · ${escapeHtml(data.current_month)}</span><h3>${escapeHtml(featured.title)}</h3><p>${escapeHtml(featured.client_name || "Client not specified")} · Completed ${new Date(featured.completed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</p><small>Closed by ${escapeHtml(featured.closed_by || "Workspace user")}</small></div>
+      ` : `<div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH</span><h3>No completed project yet</h3><p>Close a finished project to feature it here and include it in the monthly trends.</p></div>`}</div>
       <div class="project-trend-chart"><div class="project-trend-chart-head"><b>Monthly completions</b><span>Last 12 months</span></div><div class="project-trend-bars">${months.map(item=>`<div class="project-trend-column" title="${escapeHtml(item.label)}: ${Number(item.count)} completed"><div class="project-trend-bar-track"><i style="height:${Math.max(item.count?8:0,Number(item.count||0)/maxCount*100)}%"></i></div><b>${Number(item.count||0)}</b><small>${escapeHtml(item.label.split(" ")[0])}</small></div>`).join("")}</div></div>
       <div class="project-trend-history"><b>Completed projects by month</b><div>${months.filter(item=>item.count).slice().reverse().map(item=>`<span><strong>${escapeHtml(item.label)}</strong><small>${item.projects.map(p=>escapeHtml(p.title)).join(" · ")}</small><em>${item.count}</em></span>`).join("") || '<p class="project-muted">No projects have been closed yet.</p>'}</div></div>`;
   } catch(error) {
@@ -460,7 +460,7 @@ function renderProjectWorkspace(project) {
   const purchaseRequestsMarkup = purchaseRequests.length ? `<div class="project-request-table-wrap"><table class="project-request-table"><thead><tr><th>REFERENCE</th><th>ITEM / MATERIAL</th><th>QUANTITY</th><th>REQUIRED BY</th><th>PRIORITY</th><th>STATUS</th></tr></thead><tbody>${purchaseRequests.map(r => `<tr class="project-request-row" ${projectLocked ? "" : `data-open-project-request="${Number(r.id)}" tabindex="0" role="button" aria-label="Open and edit ${escapeHtml(r.code)} — ${escapeHtml(r.material)}"`}><td><b>${escapeHtml(r.code)}</b></td><td><b>${escapeHtml(r.material)}</b><small>${escapeHtml(r.category)}</small>${projectLocked ? "" : '<small class="project-request-hint">Tap to open / edit</small>'}</td><td>${escapeHtml(r.quantity)} ${escapeHtml(r.unit)}</td><td>${projectDate(r.required_by)}</td><td><span class="project-request-priority ${String(r.priority).toLowerCase()==="urgent"?"urgent":""}">${escapeHtml(r.priority)}</span></td><td><span class="project-request-status">${escapeHtml(r.status)}</span></td></tr>`).join("")}</tbody></table></div>` : '<div class="project-feed-empty">No purchase requests have been added to this project yet. Add the first request to start tracking procurement requirements here.</div>';
   const milestoneMarkup = milestones.map(item => `
     <div class="project-milestone ${item.completed ? "is-complete" : ""}">
-      <span class="project-milestone-check">${item.completed ? "✓" : "○"}</span><div><b>${escapeHtml(item.label)}</b><small>${item.completed ? "Completed" + (item.completed_at ? " · " + projectDate(item.completed_at.slice(0,10)) : "") : "Awaiting completion"}</small></div><strong>${Number(item.weight || 0)}%</strong>
+      <span class="project-milestone-check">${item.completed ? '<i class="hgi-stroke hgi-checkmark-circle-02" aria-hidden="true"></i>' : ''}</span><div><b>${escapeHtml(item.label)}</b><small>${item.completed ? "Completed" + (item.completed_at ? " · " + projectDate(item.completed_at.slice(0,10)) : "") : "Awaiting completion"}</small></div><strong>${Number(item.weight || 0)}%</strong>
     </div>`).join("");
   const updateMarkup = updates.length ? updates.map(item => `
     <article class="project-update-item">
@@ -476,7 +476,7 @@ function renderProjectWorkspace(project) {
   container.innerHTML = `
     <section class="project-workspace-hero" data-project-status="${escapeHtml(project.status || "active")}">
       <div><div class="eyebrow">PROJECT WORKSPACE · ${escapeHtml(project.project_id)}</div><h1>${escapeHtml(project.title)}</h1><p>${escapeHtml(project.client_name || "Client not specified")} · Procurement lead: ${escapeHtml(project.procurement_lead || "Unassigned")}</p></div>
-      <div class="project-hero-due">${dueBadge(project.due_status,project.due_label)}<small>${project.completed_at ? "Completed " + projectDate(project.completed_at.slice(0,10)) : "Target completion · " + projectDate(project.due_date)}</small>${project.status === "completed" ? '<span class="project-closed-label">✓ Project completed</span>' : project.status === "terminated" ? '<span class="project-closed-label">Archived / terminated</span><button type="button" class="btn btn-secondary project-unarchive-workspace-btn" data-unarchive-project-workspace>Unarchive project</button>' : '<button type="button" class="btn btn-primary project-close-btn" data-close-project>Close project</button>'}</div>
+      <div class="project-hero-due">${dueBadge(project.due_status,project.due_label)}<small>${project.completed_at ? "Completed " + projectDate(project.completed_at.slice(0,10)) : "Target completion · " + projectDate(project.due_date)}</small>${project.status === "completed" ? '<span class="project-closed-label">Project completed</span>' : project.status === "terminated" ? '<span class="project-closed-label">Archived / terminated</span><button type="button" class="btn btn-secondary project-unarchive-workspace-btn" data-unarchive-project-workspace>Unarchive project</button>' : '<button type="button" class="btn btn-primary project-close-btn" data-close-project>Close project</button>'}</div>
     </section>
 ${project.status === "completed" ? `<div class="project-closure-notice"><b>Project completed and closed</b><span>Closed by ${escapeHtml(project.closed_by || "Workspace user")} on ${projectDate((project.completed_at || "").slice(0,10))}. This project remains available for reporting and reference.</span></div>` : ""}
     ${project.status === "terminated" ? `<div class="project-closure-notice"><b>Project terminated and archived</b><span>Archived by ${escapeHtml(project.terminated_by || "Workspace user")} on ${projectDate((project.terminated_at || "").slice(0,10))}. Existing procurement records and reports are retained.</span>${project.termination_note ? `<p>${escapeHtml(project.termination_note)}</p>` : ""}</div>` : ""}
@@ -581,7 +581,7 @@ ${project.status === "completed" ? `<div class="project-closure-notice"><b>Proje
       buyerForm.hidden = true;
       const toggle = document.getElementById("toggleBuyerConfirmation");
       if (toggle) {
-        toggle.textContent = "✎ Edit confirmation";
+        toggle.textContent = "Edit confirmation";
         toggle.setAttribute("aria-expanded", "false");
       }
     } catch(error) { showToast(error.message,true); }
@@ -617,7 +617,7 @@ async function loadBuyerConfirmations(projectId) {
       form.hidden = true;
       const toggle = document.getElementById("toggleBuyerConfirmation");
       if (toggle) {
-        toggle.textContent = "✎ Edit confirmation";
+        toggle.textContent = "Edit confirmation";
         toggle.setAttribute("aria-expanded", "false");
       }
     } else if (form) {
@@ -1401,7 +1401,7 @@ window.openQuote = async function(id) {
           savedReview = document.createElement("section");
           savedReview.className = "technical-review-saved";
           const savedTitle = document.createElement("strong");
-          savedTitle.textContent = "✓ Technical compliance review recorded";
+          savedTitle.textContent = "Technical compliance review recorded";
           const savedDetail = document.createElement("p");
           savedReview.append(savedTitle, savedDetail);
           content.append(savedReview);
@@ -1416,7 +1416,7 @@ window.openQuote = async function(id) {
           editReview = document.createElement("button");
           editReview.type = "button";
           editReview.className = "btn btn-ghost technical-review-edit";
-          editReview.textContent = "✎ Edit technical review";
+          editReview.textContent = "Edit technical review";
           content.append(editReview);
         }
         editReview.onclick = () => {
@@ -1666,7 +1666,7 @@ document.getElementById("runAnalysis").addEventListener("click", async () => {
   } catch (error) {
     resultContainer.innerHTML = `<div class="empty-state"><h3>Could not complete the review</h3><p>${escapeHtml(error.message)}</p></div>`;
   } finally {
-    button.disabled = false; button.textContent = "Analyse quotations →";
+    button.disabled = false; button.textContent = "Analyse quotations";
   }
 });
 document.addEventListener("click", event => { const trigger=event.target.closest("[data-generate-po]"); if(trigger) openPoPreview(trigger.dataset.generatePo); });
@@ -1776,7 +1776,7 @@ document.getElementById("parsePurchaseRequest")?.addEventListener("click", async
     status.textContent = filled.length ? "Recognised " + filled.length + " field(s). Review the form before saving." : "No supported fields found. Please complete the form manually.";
     if (x.material) form.elements.material?.focus();
   } catch(error) { status.textContent = error.message; }
-  finally { button.disabled = false; button.textContent = "✦ Parse request"; }
+  finally { button.disabled = false; button.textContent = "Parse request"; }
 });
 document.getElementById("requestForm").addEventListener("reset", () => {
   if (requestSourceMessage) requestSourceMessage.value = "";
@@ -1905,7 +1905,7 @@ document.getElementById("parseQuoteMessage").addEventListener("click", async () 
     review.hidden = false;
     status.textContent = filled.length ? "Recognised " + filled.length + " form field(s). Please verify them." : "No supported price or delivery fields found. Enter the values manually.";
   } catch(error) { status.textContent = error.message; }
-  finally { button.disabled = false; button.textContent = "✦ Parse message"; }
+  finally { button.disabled = false; button.textContent = "Parse message"; }
 });
 document.getElementById("quoteExtractedLineItem").addEventListener("change", event => {
   const item = parsedQuoteLineItems[Number(event.target.value)];
