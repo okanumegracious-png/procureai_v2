@@ -41,7 +41,7 @@ No production environment, production database, live email provider, Bachs accou
 
 - The feature branch has been synchronized with the current `main` tree; it is no longer behind `main` and GitHub now reports it as mergeable. The PR itself remains a draft.
 - The latest Vercel preview checks are blocked by the account deployment-rate limit (`api-deployments-free-per-day`) and request-flood limit (`api-deployments-flood`). These are infrastructure limits, not successful preview builds. The duplicate Vercel projects have preview deployments disabled; the canonical `procureai-v2` project remains retained.
-- GitHub Actions completed successfully for the earlier audit code head. The latest workflow-API PO guard and its regression test were added after that run, so CI must be rerun against the new head. Both CI workflows expose a manual `workflow_dispatch` trigger for future verification.
+- Both GitHub Actions workflows completed successfully on the latest code head after the workflow-API PO guard and regression test were added. The regression suite reported **80 passed, 1 xfailed, 7 warnings**. Both CI workflows expose a manual `workflow_dispatch` trigger for future verification.
 
 ## Current safety state
 
