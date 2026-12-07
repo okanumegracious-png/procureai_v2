@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 from email.message import EmailMessage
 from email.utils import parseaddr
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -103,8 +104,11 @@ def _create_database_backup() -> dict:
     final_path = backup_dir / f"procureai-{stamp}.sqlite3"
     temp_path = backup_dir / f".{final_path.name}.tmp"
     try:
-        with sqlite3.connect(str(source_path), timeout=30) as source_db:
-            with sqlite3.connect(str(temp_path), timeout=30) as backup_db:
+        # sqlite3.Connection used directly as a context manager only wraps the
+        # transaction; it does not close the handle. On Windows an open handle
+        # blocks os.replace/unlink with WinError 32, so close explicitly here.
+        with closing(sqlite3.connect(str(source_path), timeout=30)) as source_db:
+            with closing(sqlite3.connect(str(temp_path), timeout=30)) as backup_db:
                 source_db.backup(backup_db)
                 integrity = backup_db.execute("PRAGMA integrity_check").fetchone()
                 if not integrity or integrity[0] != "ok":
@@ -112,7 +116,10 @@ def _create_database_backup() -> dict:
         os.replace(temp_path, final_path)
     finally:
         if temp_path.exists():
-            temp_path.unlink()
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
     backups = sorted(backup_dir.glob("procureai-*.sqlite3"), key=lambda path: path.stat().st_mtime, reverse=True)
     for old_backup in backups[7:]:
         old_backup.unlink(missing_ok=True)
@@ -2637,7 +2644,7 @@ def _database_inventory(path: Path) -> dict:
         "requests", "quotes", "orders", "suppliers", "workflow_suppliers",
         "workflow_quotations", "workflow_purchase_orders", "invoices", "audit_events",
     )
-    with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True, timeout=30) as db:
+    with closing(sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True, timeout=30)) as db:
         integrity_row = db.execute("PRAGMA integrity_check").fetchone()
         table_names = {row[0] for row in db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
@@ -2685,18 +2692,20 @@ def _restore_database_backup(filename: str) -> dict:
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%S%fZ")
     snapshot_path = snapshot_dir / f"before-restore-{stamp}.sqlite3"
-    with sqlite3.connect(str(live_path), timeout=30) as current_db:
+    snapshot_ok = False
+    with closing(sqlite3.connect(str(live_path), timeout=30)) as current_db:
         current_db.execute("PRAGMA wal_checkpoint(FULL)")
-        with sqlite3.connect(str(snapshot_path), timeout=30) as snapshot_db:
+        with closing(sqlite3.connect(str(snapshot_path), timeout=30)) as snapshot_db:
             current_db.backup(snapshot_db)
             snapshot_integrity = snapshot_db.execute("PRAGMA integrity_check").fetchone()
-            if not snapshot_integrity or snapshot_integrity[0] != "ok":
-                snapshot_path.unlink(missing_ok=True)
-                raise RuntimeError("Could not create a verified safety snapshot of the live database")
+            snapshot_ok = bool(snapshot_integrity and snapshot_integrity[0] == "ok")
+    if not snapshot_ok:
+        snapshot_path.unlink(missing_ok=True)
+        raise RuntimeError("Could not create a verified safety snapshot of the live database")
 
     # SQLite's online backup API replaces database contents transactionally; no raw file copy.
-    with sqlite3.connect(str(backup_path), timeout=30) as source_db:
-        with sqlite3.connect(str(live_path), timeout=30) as target_db:
+    with closing(sqlite3.connect(str(backup_path), timeout=30)) as source_db:
+        with closing(sqlite3.connect(str(live_path), timeout=30)) as target_db:
             source_db.backup(target_db)
             restored_integrity = target_db.execute("PRAGMA integrity_check").fetchone()
             if not restored_integrity or restored_integrity[0] != "ok":
@@ -2777,7 +2786,7 @@ def _verify_database_backup(filename: str) -> dict:
     with tempfile.TemporaryDirectory(prefix="procureai-restore-check-") as temp_dir:
         restored_path = Path(temp_dir) / "restore-test.sqlite3"
         shutil.copy2(source, restored_path)
-        with sqlite3.connect(str(restored_path), timeout=30) as restored:
+        with closing(sqlite3.connect(str(restored_path), timeout=30)) as restored:
             integrity = restored.execute("PRAGMA integrity_check").fetchone()
             foreign_key_violations = restored.execute("PRAGMA foreign_key_check").fetchall()
             tables = restored.execute(
