@@ -555,7 +555,7 @@ ${project.status === "completed" ? `<div class="project-closure-notice"><b>Proje
       buyerForm.hidden = !buyerForm.hidden;
       buyerToggle.setAttribute("aria-expanded", String(!buyerForm.hidden));
       buyerToggle.textContent = buyerForm.hidden
-        ? (buyerForm.dataset.saved === "yes" ? "✎ Edit confirmation" : "<i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Record confirmation")
+        ? (buyerForm.dataset.saved === "yes" ? "Edit confirmation" : "Record confirmation")
         : "− Close form";
       if (!buyerForm.hidden) buyerForm.querySelector("input[name=buyer_name]")?.focus();
     });
