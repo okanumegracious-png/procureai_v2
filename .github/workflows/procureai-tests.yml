@@ -25,7 +25,7 @@ jobs:
       - name: Compile Python modules
         run: python -m compileall -q app.py main.py procureai_store.py agentic mlops tests
       - name: Check browser JavaScript syntax
-        run: node --check static/app.js && node --check static/auth.js && node --check static/job-completion.js
+        run: node --check static/app.js && node --check static/auth.js && node --check static/job-completion.js && node --check static/billing.js
       - name: Run regression suite
         env:
           PROCUREAI_AUTO_BACKUP: "false"
