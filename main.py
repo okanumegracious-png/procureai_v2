@@ -1521,17 +1521,41 @@ def recommend_supplier(payload: RecommendationRequest):
 def create_award_proposal(quotation_id: str, requested_by: str = Form(...)):
     now, po = _now(), "PO-" + datetime.utcnow().strftime("%Y") + "-" + uuid.uuid4().hex[:8].upper()
     with connect() as db:
+        # The unique quotation_id index is the final safeguard, while the write
+        # lock makes the duplicate check and proposal insert one atomic operation.
+        db.execute("BEGIN IMMEDIATE")
         quote = db.execute("SELECT * FROM workflow_quotations WHERE quotation_id=?", (quotation_id,)).fetchone()
         if not quote:
             raise HTTPException(status_code=404, detail="Quotation not found")
+        existing = db.execute(
+            "SELECT po_number,status FROM workflow_purchase_orders WHERE quotation_id=?",
+            (quotation_id,),
+        ).fetchone()
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Purchase-order proposal {existing['po_number']} already exists for this quotation.",
+            )
         _require_buyer_confirmation(db, quote["project_id"])
         _require_verified_workflow_supplier(db, quote["supplier_id"])
         if quote["technical_status"] != "compliant":
             raise HTTPException(status_code=409, detail="Technical compliance must be reviewed and marked compliant before creating a purchase-order proposal.")
-        db.execute("""INSERT INTO workflow_purchase_orders
-            (po_number,project_id,quotation_id,supplier_id,total_amount,currency,status,requested_by,created_at)
-            VALUES(?,?,?,?,?,?,'pending_approval',?,?)""",
-            (po,quote["project_id"],quotation_id,quote["supplier_id"],quote["total_amount"],quote["currency"],requested_by,now))
+        try:
+            db.execute("""INSERT INTO workflow_purchase_orders
+                (po_number,project_id,quotation_id,supplier_id,total_amount,currency,status,requested_by,created_at)
+                VALUES(?,?,?,?,?,?,'pending_approval',?,?)""",
+                (po,quote["project_id"],quotation_id,quote["supplier_id"],quote["total_amount"],quote["currency"],requested_by,now))
+        except sqlite3.IntegrityError:
+            existing = db.execute(
+                "SELECT po_number FROM workflow_purchase_orders WHERE quotation_id=?",
+                (quotation_id,),
+            ).fetchone()
+            if existing:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Purchase-order proposal {existing['po_number']} already exists for this quotation.",
+                )
+            raise HTTPException(status_code=409, detail="Purchase-order number conflict. Retry the proposal.")
     return {"success":True,"purchase_order":{"po_number":po,"status":"pending_approval","total_amount":quote["total_amount"],"currency":quote["currency"]}}
 
 
