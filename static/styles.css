@@ -373,7 +373,7 @@
 .request-note-icon{display:grid;place-items:center;flex:0 0 22px;height:22px;border-radius:50%;background:#e2edf8;color:#315f91;font-weight:800;font-size:12px}
 .request-detail-note b{font-size:11px;color:#304760}
 .request-detail-note p{font-size:11px;line-height:1.65;color:#6c7c90;margin:4px 0 0}
-.request-detail-actions{justify-content:space-between;gap:10px;padding-top:16px;border-top:1px solid #edf0f4}
+.request-detail-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:10px;margin:-4px 0 22px;padding:0;border:0}
 .request-detail-actions .btn{min-height:40px}
 .request-detail-loading,.request-detail-error{padding:48px 16px}
 .action-btn:focus-visible,.btn:focus-visible,.close:focus-visible{outline:3px solid rgba(49,105,164,.3);outline-offset:2px}
@@ -387,7 +387,7 @@
  .request-detail-section-heading p{text-align:left;margin-top:4px}
  .request-detail-grid{grid-template-columns:1fr}
  .request-detail-field{min-height:66px}
- .request-detail-actions{flex-direction:column-reverse}
+ .request-detail-actions{flex-direction:column}
  .request-detail-actions .btn{width:100%;justify-content:center}
 }
 
