@@ -32,13 +32,13 @@ PLANS: dict[str, dict[str, Any]] = {
     "starter": {
         "name": "Starter", "description": "For small teams getting AP under control.",
         "limits": {"invoices_per_month": 100, "users": 3, "client_workspaces": 1},
-        "features": ["Invoice extraction", "Three-way matching", "CSV and PDF exports", "Basic exception reporting"],
+        "features": ["Purchase-order payable invoice records", "Monthly invoice usage tracking", "Supplier and purchase-order records", "Basic procurement reporting"],
         "prices": {"NGN": {"amount_minor": 2500000, "display": "₦25,000"}, "USD": {"amount_minor": 1900, "display": "$19"}},
     },
     "professional": {
         "name": "Professional", "description": "For growing finance and operations teams.",
         "limits": {"invoices_per_month": 750, "users": 15, "client_workspaces": 1},
-        "features": ["Everything in Starter", "Approval workflows", "Full audit history", "Payment preparation", "Advanced dashboards"],
+        "features": ["Everything in Starter", "Purchase-order approval workflows", "Audit history", "Billing and payment history", "Advanced procurement dashboards"],
         "prices": {"NGN": {"amount_minor": 7500000, "display": "₦75,000"}, "USD": {"amount_minor": 5900, "display": "$59"}},
     },
     "accounting_firm": {
@@ -571,6 +571,8 @@ def create_checkout(payload: CheckoutRequest, request: Request):
         raise HTTPException(status_code=422, detail="Annual checkout is not configured yet. Monthly billing is available while annual prices are confirmed.")
     if payload.plan_code == "enterprise":
         raise HTTPException(status_code=400, detail="Enterprise pricing is arranged directly with ProcureAI.")
+    if payload.plan_code == "accounting_firm":
+        raise HTTPException(status_code=409, detail="Accounting Firm multi-client workspaces are not available yet.")
     email = str(getattr(request.state, "auth_user", "") or "").strip()
     if "@" not in email:
         raise HTTPException(status_code=400, detail="A valid workspace email is required for Bachs checkout. Sign in with the organisation email address.")
