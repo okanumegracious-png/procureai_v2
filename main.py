@@ -439,7 +439,7 @@ def _send_supplier_request_email(quote):
     additional_information = str(quote["additional_information"] or "").strip()
     esc = lambda value: html.escape(str(value), quote=True)
 
-    body_text = "\\n".join([
+    body_text = "\n".join([
         f"Dear {supplier_name},",
         "",
         "Gestro Global Consult Ltd invites you to review the procurement requirement below and submit or confirm your quotation.",
