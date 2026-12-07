@@ -12,9 +12,10 @@
   function renderPlans(plans, currency, checkoutEnabled){
     $('planList').innerHTML=plans.map(plan=>{
       const price=plan.prices[currency];
-      const available=Boolean(price) && plan.code!=='enterprise';
-      const label=currency==='USD'?'Subscribe monthly':'Pay monthly';
-      return '<article class="billing-plan"><h3>'+escapeHtml(plan.name)+'</h3><strong>'+(price?escapeHtml(price.display):'Custom')+'</strong><p>'+escapeHtml(plan.description)+'</p><ul>'+plan.features.map(f=>'<li>'+escapeHtml(f)+'</li>').join('')+'</ul><button class="btn btn-ghost" data-plan-code="'+escapeHtml(plan.code)+'" '+(!checkoutEnabled||!available?'disabled':'')+'>'+(checkoutEnabled&&available?label:'Checkout unavailable')+'</button></article>';
+      const comingSoon=plan.code==='accounting_firm';
+      const available=Boolean(price) && !['enterprise','accounting_firm'].includes(plan.code);
+      const label=comingSoon?'Coming soon':(checkoutEnabled&&available?(currency==='USD'?'Subscribe monthly':'Pay monthly'):'Checkout unavailable');
+      return '<article class="billing-plan"><h3>'+escapeHtml(plan.name)+'</h3><strong>'+(price?escapeHtml(price.display):'Custom')+'</strong><p>'+escapeHtml(plan.description)+'</p><ul>'+plan.features.map(f=>'<li>'+escapeHtml(f)+'</li>').join('')+'</ul><button class="btn btn-ghost" data-plan-code="'+escapeHtml(plan.code)+'" '+(!checkoutEnabled||!available?'disabled':'')+'>'+label+'</button></article>';
     }).join('');
   }
   function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
