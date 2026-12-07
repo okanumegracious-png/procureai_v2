@@ -30,7 +30,7 @@ No production environment, production database, live email provider, Bachs accou
 1. **Full role-based permissions remain incomplete.** The authenticated middleware now loads the workspace role and fails closed unless it is `admin`, preventing an unconfigured `viewer`, `procurement` or `finance` account from inheriting administrator access. This is an interim admin-only policy, not a finished team-permissions system. There is still no in-app user/role management workflow or agreed permission matrix for admin, procurement, finance and read-only users.
 2. **Supplier invoice intake is missing.** There is no supplier invoice upload/OCR ingestion workflow yet. The existing invoice endpoint creates an internal payable record from an approved PO; it is not an uploaded supplier invoice and does not perform three-way matching against goods received.
 3. **Real RFQ delivery is not verified.** Automated tests can confirm the provider adapter is called and that message content is built correctly, but they cannot prove delivery to a real supplier mailbox. A controlled provider-level test is still required. It must be performed in an explicitly approved non-production environment; no live supplier emails were sent during this audit.
-4. **CI verification:** the audit code passed Python compilation, browser JavaScript syntax checks and intake tests. The full regression suite completed with **79 passed, 1 xfailed, 7 warnings**. The single strict expected failure is the Bachs subscription status-mapping test; Bachs implementation code was not changed because that integration remains on hold. Treat the results as unverified until that run completes.
+4. **CI verification:** the latest GitHub Actions runs for the audit head completed successfully. Python compilation, browser JavaScript syntax checks and intake tests passed; the full regression suite reported **79 passed, 1 xfailed, 7 warnings**. The single strict expected failure is the Bachs subscription status-mapping test; Bachs implementation code was not changed because that integration remains on hold.
 
 ### Product completeness
 
@@ -40,7 +40,7 @@ No production environment, production database, live email provider, Bachs accou
 ## Branch and CI status
 
 - The feature branch has been synchronized with the current `main` tree; it is no longer behind `main` and GitHub now reports it as mergeable. The PR itself remains a draft.
-- The latest Vercel preview checks are blocked by the account build-rate limit (`build-rate-limit`). This is an infrastructure limit, not a successful build result.
+- The latest Vercel preview checks are blocked by the account deployment-rate limit (`api-deployments-free-per-day`) and request-flood limit (`api-deployments-flood`). These are infrastructure limits, not successful preview builds. The duplicate Vercel projects have preview deployments disabled; the canonical `procureai-v2` project remains retained.
 - GitHub Actions completed successfully for the audit code head (the following commit only updated this audit document). Both CI workflows also expose a manual `workflow_dispatch` trigger for future verification.
 
 ## Current safety state
