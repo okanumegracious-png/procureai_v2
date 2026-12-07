@@ -54,3 +54,33 @@ No production environment, production database, live email provider, Bachs accou
 ## Next verification gate
 
 Before considering the draft ready for review, complete the role-permission design and controlled supplier-email delivery test. Keep the Bachs expected failure until the integration is explicitly resumed. Supplier invoice upload/OCR and three-way matching remain the next AP product build.
+
+
+## Release boundary and final verification gate
+
+### Release candidate scope
+
+The following work is suitable for release once the required GitHub Actions checks pass:
+
+- 14-day organisation trial creation and billing records in the master database.
+- Monthly usage accounting and quota enforcement on the existing approved-purchase-order payable invoice endpoint only.
+- Procurement history protections, duplicate purchase-order prevention, project closure safeguards, quotation ownership checks, and supplier RFQ invitation/submission reliability fixes.
+- Purchase-request detail action placement and the Project Details overview reading panel.
+
+### Explicitly deferred or restricted
+
+- **Bachs checkout and webhooks:** sandbox code remains disabled in production. Railway currently has no Bachs key, webhook secret, or checkout-enable variable. No real sandbox payment and webhook round-trip has been verified. Do not enable checkout until provider credentials, webhook registration, price approval and end-to-end sandbox tests are completed.
+- **Supplier invoice OCR and three-way matching:** not implemented. The existing quota counts internal payable invoice records created from approved purchase orders, not uploaded supplier invoices or OCR jobs.
+- **Accounting Firm multi-client workspaces:** not implemented. The Accounting Firm plan is displayed as coming soon, and its checkout API is blocked until client-workspace isolation and management are delivered.
+- **Team permissions and user management:** the current policy is intentionally admin-only. Procurement, finance and viewer permission roles are not enabled until a complete permission matrix and user-management workflow are built.
+- **Real mailbox delivery:** RFQ provider routing is covered by mocked regression tests, but a controlled real-mailbox delivery test has not been performed. Do not treat provider delivery as verified.
+- **Project editing:** a dedicated project-edit workflow remains unimplemented.
+
+### Review defects corrected
+
+- Fixed malformed quotation marks in the buyer-confirmation toggle string in `static/app.js`, which prevented the browser JavaScript bundle from parsing.
+- Extended JavaScript syntax validation to include `static/billing.js`.
+- Corrected manual RFQ plain-text formatting to use actual newline separators and added a regression assertion to prevent literal backslash-n output.
+- Removed unsupported invoice-extraction and three-way-matching claims from the available Starter and Professional plan feature lists. Accounting Firm checkout is explicitly blocked until multi-client support exists.
+
+Production release remains gated on successful CI for the final code head and a successful Railway deployment/health check. No Bachs settings or payment execution should be enabled as part of this release.
