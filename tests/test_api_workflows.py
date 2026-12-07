@@ -772,3 +772,59 @@ def test_rfq_invitation_is_committed_before_supplier_email_is_sent(authenticated
             (request_id, supplier_id),
         ).fetchone()
     assert invite["status"] == "sent"
+
+
+
+def test_workflow_award_proposal_is_single_per_quotation(authenticated_client):
+    from fastapi import HTTPException
+
+    now = "2026-12-07T00:00:00Z"
+    with shared_store.connect() as db:
+        db.execute(
+            "INSERT INTO projects(project_id,title,created_at,updated_at) VALUES(?,?,?,?)",
+            ("po-proposal-guard", "PO proposal guard", now, now),
+        )
+        db.execute(
+            "INSERT INTO workflow_projects(project_id,summary,status,created_at,updated_at) VALUES(?,?,?,?,?)",
+            ("po-proposal-guard", "PO proposal guard", "created", now, now),
+        )
+        db.execute(
+            """INSERT INTO buyer_confirmations
+               (project_id,buyer_name,organisation,channel,status,requirements_confirmed,
+                budget_delivery_accepted,comments,recorded_by,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            ("po-proposal-guard", "Test Buyer", "Test Org", "in_app", "confirmed",
+             "yes", "yes", "", "test-admin", now),
+        )
+        db.execute(
+            """INSERT INTO workflow_suppliers
+               (supplier_id,name,verification_status,created_at,updated_at)
+               VALUES(?,?,?,?,?)""",
+            ("supplier-po-guard", "Verified Supplier", "verified", now, now),
+        )
+        db.execute(
+            """INSERT INTO workflow_quotations
+               (quotation_id,project_id,supplier_id,currency,delivery_days,line_items_json,
+                total_amount,status,technical_status,technical_notes,technical_reviewed_by,
+                technical_reviewed_at,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("quote-po-guard", "po-proposal-guard", "supplier-po-guard", "NGN", 7,
+             "[]", 125000, "submitted", "compliant", "Specification checked and compliant",
+             "test-admin", now, now),
+        )
+
+    first = procureai_main.create_award_proposal("quote-po-guard", "test-admin")
+    assert first["success"] is True
+    assert first["purchase_order"]["status"] == "pending_approval"
+
+    with pytest.raises(HTTPException) as duplicate:
+        procureai_main.create_award_proposal("quote-po-guard", "test-admin")
+    assert duplicate.value.status_code == 409
+    assert "already exists" in duplicate.value.detail
+
+    with shared_store.connect() as db:
+        count = db.execute(
+            "SELECT COUNT(*) FROM workflow_purchase_orders WHERE quotation_id=?",
+            ("quote-po-guard",),
+        ).fetchone()[0]
+    assert count == 1
