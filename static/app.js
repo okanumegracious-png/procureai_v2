@@ -430,7 +430,7 @@ function renderProjectCards() {
       <h3>${escapeHtml(project.title)}</h3><p class="project-client">${escapeHtml(project.client_name || "Client not specified")}</p>
       <div class="project-card-meta"><span>Lead</span><b>${escapeHtml(project.procurement_lead || "Unassigned")}</b><span>Purchase requests</span><b>${Number(project.purchase_requests_count || 0)}</b></div>
       <div class="project-card-progress"><div><span>Overall progress</span><b>${Number(project.progress_percent || 0).toFixed(0)}%</b></div><div class="project-progress-track"><i style="width:${Math.max(0,Math.min(100,Number(project.progress_percent||0)))}%"></i></div></div>
-      <div class="project-card-footer"><span>Due ${projectDate(project.due_date)}</span><div class="project-card-actions"><button type="button" class="text-btn" data-open-project="${escapeHtml(project.project_id)}">Open workspace →</button>${String(project.status || "").toLowerCase() === "completed" ? `<button type="button" class="btn btn-danger project-delete-btn" data-delete-project="${escapeHtml(project.project_id)}" aria-label="Delete completed project">Delete</button>` : String(project.status || "").toLowerCase() === "terminated" ? `<button type="button" class="btn btn-secondary project-unarchive-btn" data-unarchive-project="${escapeHtml(project.project_id)}">Unarchive</button>` : ""}</div></div>
+      <div class="project-card-footer"><span>Due ${projectDate(project.due_date)}</span><div class="project-card-actions"><button type="button" class="text-btn" data-open-project="${escapeHtml(project.project_id)}">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button>${String(project.status || "").toLowerCase() === "completed" ? `<button type="button" class="btn btn-danger project-delete-btn" data-delete-project="${escapeHtml(project.project_id)}" aria-label="Delete completed project">Delete</button>` : String(project.status || "").toLowerCase() === "terminated" ? `<button type="button" class="btn btn-secondary project-unarchive-btn" data-unarchive-project="${escapeHtml(project.project_id)}">Unarchive</button>` : ""}</div></div>
     </article>`).join("");
 }
 async function openProjectWorkspace(projectId) {
@@ -476,7 +476,7 @@ function renderProjectWorkspace(project) {
   container.innerHTML = `
     <section class="project-workspace-hero" data-project-status="${escapeHtml(project.status || "active")}">
       <div><div class="eyebrow">PROJECT WORKSPACE · ${escapeHtml(project.project_id)}</div><h1>${escapeHtml(project.title)}</h1><p>${escapeHtml(project.client_name || "Client not specified")} · Procurement lead: ${escapeHtml(project.procurement_lead || "Unassigned")}</p></div>
-      <div class="project-hero-due">${dueBadge(project.due_status,project.due_label)}<small>${project.completed_at ? "Completed " + projectDate(project.completed_at.slice(0,10)) : "Target completion · " + projectDate(project.due_date)}</small>${project.status === "completed" ? '<span class="project-closed-label">✓ Project completed</span>' : project.status === "terminated" ? '<span class="project-closed-label">Archived / terminated</span><button type="button" class="btn btn-secondary project-unarchive-workspace-btn" data-unarchive-project-workspace>↶ Unarchive project</button>' : '<button type="button" class="btn btn-primary project-close-btn" data-close-project>✓ Close project</button>'}</div>
+      <div class="project-hero-due">${dueBadge(project.due_status,project.due_label)}<small>${project.completed_at ? "Completed " + projectDate(project.completed_at.slice(0,10)) : "Target completion · " + projectDate(project.due_date)}</small>${project.status === "completed" ? '<span class="project-closed-label">✓ Project completed</span>' : project.status === "terminated" ? '<span class="project-closed-label">Archived / terminated</span><button type="button" class="btn btn-secondary project-unarchive-workspace-btn" data-unarchive-project-workspace>Unarchive project</button>' : '<button type="button" class="btn btn-primary project-close-btn" data-close-project>Close project</button>'}</div>
     </section>
 ${project.status === "completed" ? `<div class="project-closure-notice"><b>Project completed and closed</b><span>Closed by ${escapeHtml(project.closed_by || "Workspace user")} on ${projectDate((project.completed_at || "").slice(0,10))}. This project remains available for reporting and reference.</span></div>` : ""}
     ${project.status === "terminated" ? `<div class="project-closure-notice"><b>Project terminated and archived</b><span>Archived by ${escapeHtml(project.terminated_by || "Workspace user")} on ${projectDate((project.terminated_at || "").slice(0,10))}. Existing procurement records and reports are retained.</span>${project.termination_note ? `<p>${escapeHtml(project.termination_note)}</p>` : ""}</div>` : ""}
@@ -499,11 +499,11 @@ ${project.status === "completed" ? `<div class="project-closure-notice"><b>Proje
     </section>
     <section class="project-overview-card project-timeline-card"><div class="project-section-heading"><div><span class="eyebrow">TIMELINE & DUE DATE TRACKER</span><h2>Procurement milestones</h2></div><div class="project-date-pair"><span>Start <b>${projectDate(project.start_date)}</b></span><span>Due <b>${projectDate(project.due_date)}</b></span></div></div><div class="project-milestones">${milestoneMarkup}</div></section>
     <section class="project-overview-card project-purchase-requests-card">
-      <div class="project-section-heading"><div><span class="eyebrow">PROJECT PROCUREMENT</span><h2>Purchase requests</h2><p>Manage multiple independent material and service requests under this project.</p></div><div class="project-request-actions"><span class="project-deliverable-count">${purchaseRequests.length} requests</span>${projectLocked ? '<span class="project-closed-label">Project closed</span>' : '<button type="button" class="btn btn-primary" data-add-project-request>＋ Add request</button>'}</div></div>
+      <div class="project-section-heading"><div><span class="eyebrow">PROJECT PROCUREMENT</span><h2>Purchase requests</h2><p>Manage multiple independent material and service requests under this project.</p></div><div class="project-request-actions"><span class="project-deliverable-count">${purchaseRequests.length} requests</span>${projectLocked ? '<span class="project-closed-label">Project closed</span>' : '<button type="button" class="btn btn-primary" data-add-project-request><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Add request</button>'}</div></div>
       <div class="project-request-list">${purchaseRequestsMarkup}</div>
     </section>
     <section class="project-overview-card project-buyer-confirmation-card">
-      <div class="project-section-heading"><div><span class="eyebrow">PROCUREMENT GATE · STAGE 3</span><h2>Buyer confirmation</h2><p>Capture the buyer's actual decision on requirements, budget and delivery.</p></div><div class="buyer-confirmation-heading-actions"><span class="project-deliverable-count" id="buyerConfirmationStatus">Loading status…</span>${projectLocked ? "" : '<button type="button" class="btn btn-secondary buyer-confirmation-toggle" id="toggleBuyerConfirmation">＋ Record confirmation</button>'}</div></div>
+      <div class="project-section-heading"><div><span class="eyebrow">PROCUREMENT GATE · STAGE 3</span><h2>Buyer confirmation</h2><p>Capture the buyer's actual decision on requirements, budget and delivery.</p></div><div class="buyer-confirmation-heading-actions"><span class="project-deliverable-count" id="buyerConfirmationStatus">Loading status…</span>${projectLocked ? "" : '<button type="button" class="btn btn-secondary buyer-confirmation-toggle" id="toggleBuyerConfirmation"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Record confirmation</button>'}</div></div>
       <div id="buyerConfirmationHistory" class="project-linked-quote-list"><div class="project-feed-empty">Loading confirmation history…</div></div>
       ${projectLocked ? '<p class="project-muted">This project is closed. Buyer confirmation records are read-only.</p>' : `<form id="buyerConfirmationForm" class="project-link-quote-form buyer-confirmation-form" hidden>
         <label>Buyer name<input name="buyer_name" required minlength="2" maxlength="200" placeholder="Name of the person who responded"></label>
@@ -555,7 +555,7 @@ ${project.status === "completed" ? `<div class="project-closure-notice"><b>Proje
       buyerForm.hidden = !buyerForm.hidden;
       buyerToggle.setAttribute("aria-expanded", String(!buyerForm.hidden));
       buyerToggle.textContent = buyerForm.hidden
-        ? (buyerForm.dataset.saved === "yes" ? "✎ Edit confirmation" : "＋ Record confirmation")
+        ? (buyerForm.dataset.saved === "yes" ? "✎ Edit confirmation" : "<i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Record confirmation")
         : "− Close form";
       if (!buyerForm.hidden) buyerForm.querySelector("input[name=buyer_name]")?.focus();
     });
@@ -627,7 +627,7 @@ async function loadBuyerConfirmations(projectId) {
       form.hidden = true;
       const toggle = document.getElementById("toggleBuyerConfirmation");
       if (toggle) {
-        toggle.textContent = "＋ Record confirmation";
+        toggle.textContent = "<i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Record confirmation";
         toggle.setAttribute("aria-expanded", "false");
       }
     }
@@ -940,7 +940,7 @@ async function openPurchaseRequestDetails(requestId) {
         <div class="rfq-tracking-actions"><button type="button" class="btn btn-secondary" data-dispatch-rfq="${escapeHtml(r.id)}">${Number(rfqSummary.invited || 0) ? "Invite additional suppliers / retry failed" : "Send RFQ to eligible suppliers"}</button><span>Already invited suppliers and suppliers who have submitted are not sent duplicate invitations.</span></div>
       </section>
       <div class="request-detail-note"><span class="request-note-icon" aria-hidden="true">i</span><div><b>Manual quotation entry remains available</b><p>Use this fallback for WhatsApp, telephone or other offline supplier responses. The same supplier cannot be recorded twice against this request.</p></div></div>
-      <div class="request-detail-actions"><button type="button" class="btn btn-ghost" data-close>Close details</button><button type="button" class="btn btn-secondary" data-add-quote="${escapeHtml(r.id)}">＋ Add manual quotation (fallback)</button><button type="button" class="btn btn-primary" data-open-quotes>View quotations (${Number(rfqSummary.quotation_count || 0)})</button></div>`;
+      <div class="request-detail-actions"><button type="button" class="btn btn-ghost" data-close>Close details</button><button type="button" class="btn btn-secondary" data-add-quote="${escapeHtml(r.id)}"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Add manual quotation (fallback)</button><button type="button" class="btn btn-primary" data-open-quotes>View quotations (${Number(rfqSummary.quotation_count || 0)})</button></div>`;
     content.querySelector("[data-close]")?.addEventListener("click", () => modal.classList.remove("open"));
   } catch (error) {
     content.innerHTML = `<div class="request-detail-error"><b>Request details unavailable</b><p>${escapeHtml(error.message)}</p></div>`;
@@ -1163,7 +1163,7 @@ function renderDashboard() {
       <td>${q.lead_days} days</td>
       <td>Net ${q.payment_days}</td>
       <td class="quote-actions">
-        ${q.has_purchase_order ? '<span class="pill gray">PO linked · locked</span>' : `<button type="button" class="icon-action" data-edit-quote="${q.id}" aria-label="Edit quotation ${q.id}" title="Edit quotation">✎</button><button type="button" class="action-btn reject" data-delete-quote="${q.id}">Delete</button>`}</td>
+        ${q.has_purchase_order ? '<span class="pill gray">PO linked · locked</span>' : `<button type="button" class="icon-action" data-edit-quote="${q.id}" aria-label="Edit quotation ${q.id}" title="Edit quotation"><i class="hgi-stroke hgi-edit-01" aria-hidden="true"></i></button><button type="button" class="action-btn reject" data-delete-quote="${q.id}">Delete</button>`}</td>
     </tr>
   `).join("");
   // Orders Table
@@ -1179,7 +1179,7 @@ function renderDashboard() {
       <td>
         ${o.po_overview_sent ? '<span class="pill green">Overview emailed</span>' : `<button type="button" class="action-btn" data-send-po-overview="${o.id}">Email PO overview to seller</button>`}
         <button type="button" class="action-btn" data-export-po="${o.id}"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export PDF</button>
-        ${o.status === 'Approved' ? (invoiceRecords.find(i => Number(i.order_id) === Number(o.id)) ? `<button type="button" class="action-btn" data-open-invoice="${invoiceRecords.find(i => Number(i.order_id) === Number(o.id)).id}">View invoice</button>` : `<button type="button" class="action-btn" data-create-invoice="${o.id}">＋ Create invoice</button>`) : ''}
+        ${o.status === 'Approved' ? (invoiceRecords.find(i => Number(i.order_id) === Number(o.id)) ? `<button type="button" class="action-btn" data-open-invoice="${invoiceRecords.find(i => Number(i.order_id) === Number(o.id)).id}">View invoice</button>` : `<button type="button" class="action-btn" data-create-invoice="${o.id}"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> Create invoice</button>`) : ''}
         ${o.status === 'Pending approval' ? `
           <button class="action-btn" onclick="decideOrder(${o.id}, 'approve')">Approve</button>
           <button class="action-btn reject" onclick="decideOrder(${o.id}, 'reject')">Reject</button>
