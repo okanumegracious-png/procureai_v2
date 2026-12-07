@@ -1070,7 +1070,23 @@ document.getElementById("requestDetailContent")?.addEventListener("click", async
     return;
   }
   if (!event.target.closest("[data-open-quotes]")) return;
+  const availableQuotes = (rfqData.quotes || []).filter(quote => quote && quote.quote_id);
+  if (availableQuotes.length === 0) {
+    showToast("No quotations have been received for this purchase request yet.", true);
+    return;
+  }
   document.getElementById("requestDetailModal")?.classList.remove("open");
+  if (availableQuotes.length === 1) {
+    window.openQuote(availableQuotes[0].quote_id);
+    return;
+  }
+  // Keep the quotation register focused on this request instead of making
+  // the buyer search through quotations belonging to unrelated requests.
+  const quoteSearch = document.getElementById("quoteSearch");
+  if (quoteSearch) {
+    quoteSearch.value = r.code || "";
+    quoteSearch.dispatchEvent(new Event("input", {bubbles:true}));
+  }
   document.querySelector('.nav-item[data-page="quotes"]')?.click();
 });
 document.getElementById("allRequests")?.addEventListener("click", async event => {
