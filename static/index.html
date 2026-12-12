@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ProcureAI — Industrial operations workspace</title>
   <link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css">
-  <link rel="stylesheet" href="/static/styles.css?v=20261207-signup-dialogs">
+  <link rel="stylesheet" href="/static/styles.css?v=20261207-demand-quote-signup">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
@@ -31,18 +31,20 @@
     <button class="btn btn-ghost login-submit" type="submit">Email me a sign-in link</button>
   </form>
   <form class="login-card login-register-card" id="registerForm" hidden>
-    <span class="eyebrow">NEW COMPANY WORKSPACE</span>
-    <h2>Create your workspace</h2>
-    <p>Start a 14-day Professional trial. We’ll email a secure link to verify your address and set up your company workspace.</p>
+    <span class="eyebrow">NEW TO PROCUREAI</span>
+    <h2>Create your account</h2>
+    <p>Create a company workspace and start a 14-day trial. We’ll email a secure link to verify your address. Your account becomes the administrator for your company workspace.</p>
     <label>Company / organisation name<input name="company_name" required minlength="2" maxlength="200" autocomplete="organization" placeholder="e.g. Acme Industrial Services Ltd"></label>
     <label>Your name<input name="full_name" maxlength="160" autocomplete="name" placeholder="Full name"></label>
     <label>Work email<input type="email" name="email" required autocomplete="email" placeholder="name@company.com"></label>
+    <label>Registration number <span class="optional-label">Optional</span><input name="registration_number" maxlength="80" placeholder="RC / BN number"></label>
+    <label>Industry <span class="optional-label">Optional</span><input name="industry" maxlength="160" placeholder="e.g. Engineering / Construction"></label>
     <label>Currency<select name="currency"><option value="NGN">NGN — Naira</option><option value="USD">USD — US Dollar</option><option value="GBP">GBP — Pound</option><option value="EUR">EUR — Euro</option></select></label>
     <p class="auth-form-status" id="registerStatus" role="status" aria-live="polite"></p>
     <button class="btn btn-primary login-submit" type="submit">Start 14-day trial</button>
     <button class="login-back" type="button" id="backToLoginBtn">Back to sign in</button>
   </form>
-  <p class="login-switch" id="loginSwitch">New to ProcureAI? <button type="button" id="showRegisterBtn">Create a workspace</button></p>
+  <p class="login-switch" id="loginSwitch">New to ProcureAI? <button type="button" id="showRegisterBtn">Create an account</button></p>
 </section>
 
 <section class="onboarding-screen" id="onboardingScreen" hidden>
@@ -404,7 +406,7 @@
 </div></div>
 <footer class="app-creator-footer">Created by Gracious - +2348036421877</footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/app.js?v=20261207-signup-dialogs"></script>
-<script src="/static/auth.js?v=20261207-signup-dialogs"></script>
+<script src="/static/app.js?v=20261207-demand-quote-signup"></script>
+<script src="/static/auth.js?v=20261207-demand-quote-signup"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>
