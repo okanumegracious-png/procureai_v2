@@ -1118,10 +1118,20 @@ document.getElementById("allRequests")?.addEventListener("click", async event =>
 function renderDashboard() {
   const { metrics, requests, suppliers, orders, recent_quotes } = dashboardData;
   // Metrics
-  document.getElementById("mRequests").textContent = metrics.open_requests;
-  document.getElementById("mSuppliers").textContent = metrics.suppliers;
-  document.getElementById("mApprovals").textContent = metrics.pending_approvals;
-  document.getElementById("mSpend").textContent = formatMoney(metrics.approved_spend);
+  const updateMetric = (id, value) => {
+    const node = document.getElementById(id);
+    const nextValue = String(value);
+    if (node.textContent !== nextValue) {
+      node.textContent = nextValue;
+      node.classList.remove("metric-value-pop");
+      void node.offsetWidth;
+      node.classList.add("metric-value-pop");
+    }
+  };
+  updateMetric("mRequests", metrics.open_requests);
+  updateMetric("mSuppliers", metrics.suppliers);
+  updateMetric("mApprovals", metrics.pending_approvals);
+  updateMetric("mSpend", formatMoney(metrics.approved_spend));
   document.getElementById("requestCount").textContent = metrics.open_requests;
   document.getElementById("approvalCount").textContent = metrics.pending_approvals;
   // Recent Requests
@@ -2173,10 +2183,18 @@ document.getElementById("refreshDatabaseBackups")?.addEventListener("click", loa
 // --- Utilities ---
 function showToast(msg, isError = false) {
   const toast = document.getElementById("toast");
+  if (!toast) return;
+  if (toast._hideTimer) clearTimeout(toast._hideTimer);
   toast.textContent = msg;
   toast.style.background = isError ? "#c64c55" : "#15243a";
+  toast.dataset.state = isError ? "error" : "success";
+  toast.classList.remove("show");
+  void toast.offsetWidth;
   toast.classList.add("show");
-  setTimeout(() => toast.classList.remove("show"), 3000);
+  toast._hideTimer = setTimeout(() => {
+    toast.classList.remove("show");
+    toast._hideTimer = null;
+  }, 3000);
 }
 // --- Accessible dialogs: roles, focus trap, scroll lock ---
 (() => {
