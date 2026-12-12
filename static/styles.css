@@ -892,3 +892,22 @@ body.modal-open{overflow:hidden}
 .setup-workspace-row b{display:block;font-size:13px;color:#243a52}
 .setup-workspace-row span{font-size:12px;color:#7b8798}
 @media(max-width:620px){.setup-workspace-row{align-items:flex-start;flex-direction:column}.setup-workspace-row .btn{width:100%}}
+
+
+/* Purposeful interaction feedback: restrained, fast and reduced-motion aware. */
+.metric-value-pop{animation:metric-value-pop .34s cubic-bezier(.2,.75,.25,1)}
+@keyframes metric-value-pop{0%{opacity:.55;transform:translateY(5px) scale(.97)}65%{opacity:1;transform:translateY(-1px) scale(1.015)}100%{transform:translateY(0) scale(1)}}
+.metric-action{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.metric-action:hover{transform:translateY(-2px);box-shadow:0 8px 20px #172b4010;border-color:#cbd8d2}
+.metric-action:active{transform:translateY(0) scale(.995)}
+.btn,.text-btn,.icon-btn,.close,.request-open-btn,.project-milestone-check{transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.btn:active,.icon-btn:active,.close:active{transform:scale(.98)}
+button:focus-visible,a:focus-visible,[role="button"]:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #15966c55;outline-offset:2px}
+input,select,textarea{transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+.toast{will-change:opacity,transform}
+.toast.show{animation:toast-arrive .22s ease-out}
+@keyframes toast-arrive{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.project-loading,.request-detail-loading{background-image:linear-gradient(100deg,transparent 20%,#edf2f0 45%,transparent 70%);background-size:220% 100%;animation:loading-reveal 1.35s ease-in-out infinite}
+@keyframes loading-reveal{to{background-position-x:-220%}}
+@media(hover:none){.metric-action:hover{transform:none;box-shadow:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
