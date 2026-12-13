@@ -10,13 +10,13 @@
   document.addEventListener("click", event => {
     const nav = event.target.closest(".nav-item[data-page]");
     if (nav) {
+      // Avoid forced synchronous layout and page-transition work in Android's
+      // standalone PWA, where the navigation shell should remain immediate.
+      if (window.matchMedia("(max-width: 800px)").matches || reduceMotion.matches) return;
       const page = document.getElementById("page-" + nav.dataset.page);
       if (page) {
-        requestAnimationFrame(() => {
-          page.classList.remove("page-enter");
-          void page.offsetWidth;
-          page.classList.add("page-enter");
-        });
+        page.classList.remove("page-enter");
+        requestAnimationFrame(() => page.classList.add("page-enter"));
       }
     }
   });
