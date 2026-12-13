@@ -57,10 +57,13 @@ let invoiceRecords = [];
 document.querySelectorAll(".nav-item").forEach(btn => {
   btn.addEventListener("click", (e) => {
     document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+    const previousPage = document.querySelector(".page.active");
+    document.querySelectorAll(".page").forEach(p => p.classList.remove("active", "page-enter"));
     btn.classList.add("active");
     const page = btn.dataset.page;
-    document.getElementById(`page-${page}`).classList.add("active");
+    const nextPage = document.getElementById(`page-${page}`);
+    nextPage.classList.add("active", "page-enter");
+    nextPage.addEventListener("animationend", () => nextPage.classList.remove("page-enter"), { once: true });
     document.getElementById("crumbTitle").textContent = btn.textContent.trim().split(" ")[0];
     if (page === "overview") loadProjectTrends();
     if (page === "settings") loadDatabaseBackups();
@@ -2386,3 +2389,46 @@ document.getElementById("intelligenceConsentForm")?.addEventListener("submit", a
     button.disabled = false;
   }
 });
+
+
+// --- Workspace interaction system ---
+// Consistent feedback for navigation, dialogs and controls. No dependency or layout changes.
+(() => {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const pulse = element => {
+    if (!element || reduceMotion.matches) return;
+    element.classList.remove("interaction-press");
+    void element.offsetWidth;
+    element.classList.add("interaction-press");
+    element.addEventListener("animationend", () => element.classList.remove("interaction-press"), { once: true });
+  };
+
+  document.addEventListener("click", event => {
+    const control = event.target.closest(".btn, .action-btn, .icon-btn, .text-btn, .nav-item, [role='button']");
+    if (control && !control.disabled && !control.closest(".modal-backdrop:not(.open)")) pulse(control);
+  }, { passive: true });
+
+  document.querySelectorAll(".modal-backdrop").forEach(backdrop => {
+    const observer = new MutationObserver(() => {
+      const isOpen = backdrop.classList.contains("open");
+      document.body.classList.toggle("modal-open", Boolean(document.querySelector(".modal-backdrop.open")));
+      if (isOpen) {
+        const modal = backdrop.querySelector(".modal");
+        if (modal) {
+          modal.classList.remove("modal-enter");
+          void modal.offsetWidth;
+          modal.classList.add("modal-enter");
+          modal.addEventListener("animationend", () => modal.classList.remove("modal-enter"), { once: true });
+        }
+      }
+    });
+    observer.observe(backdrop, { attributes: true, attributeFilter: ["class"] });
+  });
+
+  // Give expandable native disclosure sections a consistent open/close cue.
+  document.querySelectorAll("details").forEach(disclosure => {
+    disclosure.addEventListener("toggle", () => {
+      disclosure.classList.toggle("disclosure-open", disclosure.open);
+    });
+  });
+})();
