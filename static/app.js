@@ -1173,7 +1173,7 @@ function renderDashboard() {
   `).join("");
   }
   // Suppliers
-  if (currentPage === "overview" || currentPage === "suppliers") {
+  if (currentPage === "overview") {
   document.getElementById("topSuppliers").innerHTML = suppliers.slice(0, 4).map(s => `
     <div class="supplier-row" data-open-supplier="${escapeHtml(s.id)}" tabindex="0" role="button" aria-label="View performance details for ${escapeHtml(s.name)}" title="Select to view supplier performance">
       <div class="supplier-logo">${escapeHtml(s.name.substring(0,2).toUpperCase())}</div>
@@ -1184,6 +1184,8 @@ function renderDashboard() {
       <div class="rating">${Number(s.rating || 0) > 0 ? "★ " + Number(s.rating).toFixed(1) : "Not rated"}</div>
     </div>
   `).join("");
+  }
+  if (currentPage === "suppliers") {
   const selectedSupplierCategory = document.getElementById("supplierCategoryFilter")?.value || "";
   const visibleSuppliers = filterRecords(suppliers, document.getElementById("supplierSearch")?.value, document.getElementById("supplierStatusFilter")?.value, ["name","city","contact","email","phone","services","status"])
     .filter(s => supplierMatchesCategory(s, selectedSupplierCategory));
