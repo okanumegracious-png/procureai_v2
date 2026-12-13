@@ -60,7 +60,9 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
     btn.classList.add("active");
     const page = btn.dataset.page;
+    currentPage = page;
     document.getElementById(`page-${page}`).classList.add("active");
+    if (dashboardData && dashboardData.metrics) renderDashboard();
     document.getElementById("crumbTitle").textContent = btn.textContent.trim().split(" ")[0];
     if (page === "overview") loadProjectTrends();
     if (page === "settings") loadDatabaseBackups();
@@ -1124,14 +1126,13 @@ document.getElementById("allRequests")?.addEventListener("click", async event =>
 function renderDashboard() {
   const { metrics, requests, suppliers, orders, recent_quotes } = dashboardData;
   // Metrics
+  if (currentPage === "overview") {
   const updateMetric = (id, value) => {
     const node = document.getElementById(id);
     const nextValue = String(value);
     if (node.textContent !== nextValue) {
       node.textContent = nextValue;
-      node.classList.remove("metric-value-pop");
-      void node.offsetWidth;
-      node.classList.add("metric-value-pop");
+      if (!window.matchMedia("(max-width: 800px), (prefers-reduced-motion: reduce)").matches) node.classList.add("metric-value-pop");
     }
   };
   updateMetric("mRequests", metrics.open_requests);
@@ -1152,7 +1153,9 @@ function renderDashboard() {
       <td><span class="pill ${r.status === 'Open' ? 'blue' : 'green'}">${r.status}</span></td>
     </tr>
   `).join("");
+  }
   // All Requests
+  if (currentPage === "requests") {
   const visibleRequests = filterRecords(requests, document.getElementById("requestSearch")?.value, document.getElementById("requestStatusFilter")?.value, ["code","material","category","site","status"]);
   document.getElementById("allRequests").innerHTML = visibleRequests.map(r => `
     <tr class="request-record-row" data-open-request="${escapeHtml(r.id)}" tabindex="0" aria-label="Open purchase request ${escapeHtml(r.code)} details" title="Select to view request details">
@@ -1168,7 +1171,9 @@ function renderDashboard() {
       <td class="request-row-actions"><button type="button" class="action-btn" data-dispatch-rfq="${r.id}">Invite suppliers</button>${Number(((dashboardData.rfqStatus||{})[String(r.id)]||{}).failed_count||0)>0 ? `<button type="button" class="action-btn" data-retry-rfq="${r.id}">Retry failed RFQs</button>` : ""}<button type="button" class="action-btn reject" data-delete-request="${r.id}" data-request-code="${escapeHtml(r.code)}">Delete</button></td>
     </tr>
   `).join("");
+  }
   // Suppliers
+  if (currentPage === "overview") {
   document.getElementById("topSuppliers").innerHTML = suppliers.slice(0, 4).map(s => `
     <div class="supplier-row" data-open-supplier="${escapeHtml(s.id)}" tabindex="0" role="button" aria-label="View performance details for ${escapeHtml(s.name)}" title="Select to view supplier performance">
       <div class="supplier-logo">${escapeHtml(s.name.substring(0,2).toUpperCase())}</div>
@@ -1179,6 +1184,8 @@ function renderDashboard() {
       <div class="rating">${Number(s.rating || 0) > 0 ? "★ " + Number(s.rating).toFixed(1) : "Not rated"}</div>
     </div>
   `).join("");
+  }
+  if (currentPage === "suppliers") {
   const selectedSupplierCategory = document.getElementById("supplierCategoryFilter")?.value || "";
   const visibleSuppliers = filterRecords(suppliers, document.getElementById("supplierSearch")?.value, document.getElementById("supplierStatusFilter")?.value, ["name","city","contact","email","phone","services","status"])
     .filter(s => supplierMatchesCategory(s, selectedSupplierCategory));
@@ -1200,7 +1207,9 @@ function renderDashboard() {
       <div class="supplier-card-actions"><button type="button" class="action-btn edit-seller-btn" data-edit-seller="${s.id}" aria-label="Edit ${escapeHtml(s.name)}" title="Edit seller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Edit details</span></button><button type="button" class="action-btn reject" data-delete-seller="${s.id}" aria-label="Delete ${escapeHtml(s.name)}"><span>Delete seller</span></button></div>
     </div>
   `).join("");
+  }
   // Recent Quotes
+  if (currentPage === "overview") {
   document.getElementById("recentQuotes").innerHTML = recent_quotes.slice(0, 5).map(q => `
     <div class="quote-item" role="button" tabindex="0" data-open-quote="${q.id}">
       <div>
@@ -1210,7 +1219,9 @@ function renderDashboard() {
       <div class="quote-price">${formatMoney(q.unit_price)}</div>
     </div>
   `).join("");
+  }
   // All Quotes Table
+  if (currentPage === "quotes") {
   const visibleQuotes = filterRecords(quoteRecords, document.getElementById("quoteSearch")?.value, "", ["supplier","request_code","material","category","note"]);
   document.getElementById("allQuotes").innerHTML = visibleQuotes.map(q => `
     <tr class="quote-record-row" data-open-quote="${escapeHtml(q.id)}" tabindex="0" aria-label="Open quotation details for ${escapeHtml(q.supplier)} · ${escapeHtml(q.request_code)}" title="Select to view full quotation details">
@@ -1225,7 +1236,9 @@ function renderDashboard() {
         ${q.has_purchase_order ? '<span class="pill gray">PO linked · locked</span>' : `<button type="button" class="icon-action" data-edit-quote="${q.id}" aria-label="Edit quotation ${q.id}" title="Edit quotation"><i class="hgi-stroke hgi-edit-01" aria-hidden="true"></i></button><button type="button" class="action-btn reject" data-delete-quote="${q.id}">Delete</button>`}</td>
     </tr>
   `).join("");
+  }
   // Orders Table
+  if (currentPage === "orders") {
   const visibleOrders = filterRecords(orders, document.getElementById("orderSearch")?.value, document.getElementById("orderStatusFilter")?.value, ["code","supplier","material","status"]);
   document.getElementById("allOrders").innerHTML = visibleOrders.map(o => `
     <tr>
@@ -1246,13 +1259,17 @@ function renderDashboard() {
       </td>
     </tr>
   `).join("");
-  // Populate analysis dropdown
+  }
+  // Populate analysis dropdown only when the overview is visible.
+  if (currentPage === "overview") {
   const analysisSelect = document.getElementById("analysisRequest");
   if (analysisSelect.options.length === 0) {
     analysisSelect.innerHTML = requests.filter(r => r.status === "Open").map(r =>
       `<option value="${r.id}">${r.code} - ${r.material}</option>`
     ).join("");
   }
+  }
+
 }
 document.addEventListener("click", async event => {
   const supplierPerformanceRow = event.target.closest("[data-open-supplier]");
