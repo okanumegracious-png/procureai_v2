@@ -376,17 +376,23 @@ async function populateRequestProjects(selectedProjectId = "") {
   }
 }
 async function fetchDashboard() {
-  const res = await apiFetch(`${API}/dashboard`);
-  const data = await res.json();
-  dashboardData = data;
-  const quoteResponse = await apiFetch(`${API}/quotes`);
-  const quoteData = quoteResponse.ok ? await quoteResponse.json() : { quotes: [] };
+  // Fetch independent workspace registers together to avoid serial network waits on mobile.
+  const [dashboardResponse, quoteResponse, rfqResponse, invoiceResponse] = await Promise.all([
+    apiFetch(`${API}/dashboard`),
+    apiFetch(`${API}/quotes`),
+    apiFetch(`${API}/rfq/status`),
+    apiFetch(`${API}/invoices`)
+  ]);
+  if (!dashboardResponse.ok) throw new Error("Could not load the workspace dashboard.");
+  const [data, quoteData, rfqData, invoiceData] = await Promise.all([
+    dashboardResponse.json(),
+    quoteResponse.ok ? quoteResponse.json() : Promise.resolve({quotes:[]}),
+    rfqResponse.ok ? rfqResponse.json() : Promise.resolve({requests:[]}),
+    invoiceResponse.ok ? invoiceResponse.json() : Promise.resolve({invoices:[]})
+  ]);
+  dashboardData = data || {};
   quoteRecords = quoteData.quotes || [];
-  const rfqResponse = await apiFetch(`${API}/rfq/status`);
-  const rfqData = rfqResponse.ok ? await rfqResponse.json() : {requests:[]};
   dashboardData.rfqStatus = Object.fromEntries((rfqData.requests || []).map(item => [String(item.request_id), item]));
-  const invoiceResponse = await apiFetch(`${API}/invoices`);
-  const invoiceData = invoiceResponse.ok ? await invoiceResponse.json() : { invoices: [] };
   invoiceRecords = invoiceData.invoices || [];
   renderDashboard();
 }

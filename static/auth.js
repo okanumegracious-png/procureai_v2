@@ -73,7 +73,7 @@
       // Load the company currency before rendering money values.
       if (typeof loadCompanyProfile === "function") await loadCompanyProfile();
       if (typeof fetchDashboard === "function") await fetchDashboard();
-      if (typeof loadDatabaseBackups === "function") await loadDatabaseBackups();
+      // Backups are loaded only when the user opens Settings, not on every workspace entry.
     } catch (error) {
       console.error("Workspace data could not be loaded:", error);
       if (typeof showToast === "function") showToast("Workspace opened, but some data could not be loaded. Refresh and try again.", true);
