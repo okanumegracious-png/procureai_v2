@@ -917,9 +917,7 @@ input,select,textarea{transition:border-color .16s ease,box-shadow .16s ease,bac
 .page.page-enter{animation:workspace-page-enter .22s cubic-bezier(.2,.7,.25,1) both}
 @keyframes workspace-page-enter{from{opacity:.72;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 .interaction-pressed{transform:scale(.985)!important;filter:brightness(.97)}
-button:disabled{cursor:not-allowed}
-button:disabled::after{content:"";display:inline-block;width:11px;height:11px;margin-left:8px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:procureai-spin .7s linear infinite}
-@keyframes procureai-spin{to{transform:rotate(360deg)}}
+button:disabled{cursor:not-allowed;opacity:.72}
 label:focus-within{color:var(--ink,#182438)}
 label:focus-within input,label:focus-within select,label:focus-within textarea{border-color:var(--green,#15966c);box-shadow:0 0 0 3px #15966c16}
 label.field-invalid input,label.field-invalid select,label.field-invalid textarea{border-color:#bd5960;box-shadow:0 0 0 3px #bd596018}
