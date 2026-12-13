@@ -911,3 +911,23 @@ input,select,textarea{transition:border-color .16s ease,box-shadow .16s ease,bac
 @keyframes loading-reveal{to{background-position-x:-220%}}
 @media(hover:none){.metric-action:hover{transform:none;box-shadow:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+
+/* Workspace interaction system: clear state changes, restrained motion, no layout jump. */
+.page.page-enter{animation:workspace-page-enter .24s cubic-bezier(.2,.7,.25,1) both}
+@keyframes workspace-page-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.modal.modal-enter{animation:workspace-modal-enter .22s cubic-bezier(.2,.75,.25,1) both}
+@keyframes workspace-modal-enter{from{opacity:.65;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+.modal-backdrop.open{animation:workspace-backdrop-enter .18s ease-out both}
+@keyframes workspace-backdrop-enter{from{background-color:transparent}to{background-color:#101b2d88}}
+.interaction-press{animation:workspace-control-press .18s ease-out}
+@keyframes workspace-control-press{0%{transform:scale(1)}45%{transform:scale(.975)}100%{transform:scale(1)}}
+.nav-item{transition:background-color .16s ease,color .16s ease,transform .16s ease}
+.nav-item:active{transform:translateX(2px)}
+.btn:disabled,.action-btn:disabled{cursor:wait;opacity:.68}
+details>summary{cursor:pointer}
+details.disclosure-open>summary{color:var(--green)}
+@media(prefers-reduced-motion:reduce){
+ .page.page-enter,.modal.modal-enter,.modal-backdrop.open,.interaction-press{animation:none!important}
+ .nav-item{transition:none!important}
+}
