@@ -911,3 +911,37 @@ input,select,textarea{transition:border-color .16s ease,box-shadow .16s ease,bac
 @keyframes loading-reveal{to{background-position-x:-220%}}
 @media(hover:none){.metric-action:hover{transform:none;box-shadow:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+
+/* Workspace interaction system: responsive, accessible, and intentionally restrained. */
+.page.page-enter{animation:workspace-page-enter .22s cubic-bezier(.2,.7,.25,1) both}
+@keyframes workspace-page-enter{from{opacity:.72;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.interaction-pressed{transform:scale(.985)!important;filter:brightness(.97)}
+button:disabled{cursor:not-allowed;opacity:.72}
+label:focus-within{color:var(--ink,#182438)}
+label:focus-within input,label:focus-within select,label:focus-within textarea{border-color:var(--green,#15966c);box-shadow:0 0 0 3px #15966c16}
+label.field-invalid input,label.field-invalid select,label.field-invalid textarea{border-color:#bd5960;box-shadow:0 0 0 3px #bd596018}
+label.field-invalid{color:#a33f48}
+label.choice-selected{color:var(--ink,#182438)}
+input[type=checkbox],input[type=radio]{accent-color:var(--green,#15966c)}
+.modal-backdrop{display:flex;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility .2s ease}
+.modal-backdrop.open{display:flex;opacity:1;visibility:visible;pointer-events:auto}
+.modal-backdrop .modal{opacity:0;transform:translateY(10px) scale(.99);transition:opacity .2s ease,transform .2s cubic-bezier(.2,.7,.25,1)}
+.modal-backdrop.open .modal{opacity:1;transform:translateY(0) scale(1)}
+.toast{transition:opacity .18s ease,transform .18s ease}
+.toast:not(.show){opacity:0;transform:translateY(8px);pointer-events:none}
+.toast.show{opacity:1;transform:translateY(0)}
+button,a,[role=button]{-webkit-tap-highlight-color:transparent}
+@media(hover:hover) and (pointer:fine){
+  .nav-item,.btn,.action-btn,.metric-action{transition:transform .16s ease,background-color .16s ease,border-color .16s ease,box-shadow .16s ease}
+  .nav-item:hover{transform:translateX(2px)}
+  .action-btn:hover{box-shadow:0 3px 10px #172b4010}
+}
+@media(max-width:800px){
+  .page.page-enter{animation-duration:.16s}
+  .modal-backdrop{align-items:flex-end;padding:10px}
+  .modal-backdrop .modal{max-height:calc(100dvh - 20px);overflow-y:auto;border-radius:14px 14px 10px 10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .page.page-enter,.modal-backdrop .modal,button:disabled::after{animation:none!important;transition:none!important;transform:none!important}
+}
