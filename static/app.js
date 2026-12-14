@@ -53,6 +53,27 @@ let parsedQuoteLineItems = [];
 let projectRecords = [];
 let activeProjectId = null;
 let invoiceRecords = [];
+
+// Registers are progressively rendered so a large workspace never inserts
+// every row/card into the Android DOM in one navigation frame.
+const REGISTER_PAGE_SIZE = 40;
+const registerPageState = { requests: 1, suppliers: 1, quotes: 1, orders: 1 };
+let registerSearchTimer = 0;
+function paginateRegister(type, rows) {
+  const page = Math.max(1, Number(registerPageState[type] || 1));
+  const end = page * REGISTER_PAGE_SIZE;
+  return { items: rows.slice(0, end), remaining: Math.max(0, rows.length - end) };
+}
+function registerMoreRow(type, remaining, colspan) {
+  if (!remaining) return "";
+  const next = Math.min(REGISTER_PAGE_SIZE, remaining);
+  return `<tr class="register-load-more"><td colspan="${colspan}"><button type="button" class="btn btn-ghost" data-register-more="${type}">Show ${next} more · ${remaining} remaining</button></td></tr>`;
+}
+function registerMoreCards(type, remaining) {
+  if (!remaining) return "";
+  const next = Math.min(REGISTER_PAGE_SIZE, remaining);
+  return `<div class="register-load-more register-load-more-cards"><button type="button" class="btn btn-ghost" data-register-more="${type}">Show ${next} more · ${remaining} remaining</button></div>`;
+}
 // --- Navigation ---
 document.querySelectorAll(".nav-item").forEach(btn => {
   btn.addEventListener("click", (e) => {
@@ -62,7 +83,10 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     const page = btn.dataset.page;
     currentPage = page;
     document.getElementById(`page-${page}`).classList.add("active");
-    if (dashboardData && dashboardData.metrics) renderDashboard();
+    // Paint the destination immediately; build its register on the next frame.
+    if (dashboardData && dashboardData.metrics) {
+      requestAnimationFrame(() => { if (currentPage === page) renderDashboard(); });
+    }
     document.getElementById("crumbTitle").textContent = btn.textContent.trim().split(" ")[0];
     if (page === "overview") loadProjectTrends();
     if (page === "settings") loadDatabaseBackups();
@@ -1156,7 +1180,9 @@ function renderDashboard() {
   }
   // All Requests
   if (currentPage === "requests") {
-  const visibleRequests = filterRecords(requests, document.getElementById("requestSearch")?.value, document.getElementById("requestStatusFilter")?.value, ["code","material","category","site","status"]);
+  const filteredRequests = filterRecords(requests, document.getElementById("requestSearch")?.value, document.getElementById("requestStatusFilter")?.value, ["code","material","category","site","status"]);
+  const requestPage = paginateRegister("requests", filteredRequests);
+  const visibleRequests = requestPage.items;
   document.getElementById("allRequests").innerHTML = visibleRequests.map(r => `
     <tr class="request-record-row" data-open-request="${escapeHtml(r.id)}" tabindex="0" aria-label="Open purchase request ${escapeHtml(r.code)} details" title="Select to view request details">
       <td class="code">${escapeHtml(r.code)}</td>
@@ -1170,7 +1196,7 @@ function renderDashboard() {
       <td>${(() => { const q=(dashboardData.rfqStatus||{})[String(r.id)]||{}; const n=Number(q.quote_count||0), sent=Number(q.sent_count||0), failed=Number(q.failed_count||0); return n>0 ? '<span class="pill green">'+n+' quotation'+(n===1?'':'s')+' received</span>' : sent>0 ? '<span class="pill blue">RFQ sent · '+sent+'</span>' : failed>0 ? '<span class="pill red">RFQ email failed</span>' : '<span class="pill gray">No quotation yet</span>'; })()}</td>
       <td class="request-row-actions"><button type="button" class="action-btn" data-dispatch-rfq="${r.id}">Invite suppliers</button>${Number(((dashboardData.rfqStatus||{})[String(r.id)]||{}).failed_count||0)>0 ? `<button type="button" class="action-btn" data-retry-rfq="${r.id}">Retry failed RFQs</button>` : ""}<button type="button" class="action-btn reject" data-delete-request="${r.id}" data-request-code="${escapeHtml(r.code)}">Delete</button></td>
     </tr>
-  `).join("");
+  `).join("") + registerMoreRow("requests", requestPage.remaining, 10);
   }
   // Suppliers
   if (currentPage === "overview") {
@@ -1187,8 +1213,10 @@ function renderDashboard() {
   }
   if (currentPage === "suppliers") {
   const selectedSupplierCategory = document.getElementById("supplierCategoryFilter")?.value || "";
-  const visibleSuppliers = filterRecords(suppliers, document.getElementById("supplierSearch")?.value, document.getElementById("supplierStatusFilter")?.value, ["name","city","contact","email","phone","services","status"])
+  const filteredSuppliers = filterRecords(suppliers, document.getElementById("supplierSearch")?.value, document.getElementById("supplierStatusFilter")?.value, ["name","city","contact","email","phone","services","status"])
     .filter(s => supplierMatchesCategory(s, selectedSupplierCategory));
+  const supplierPage = paginateRegister("suppliers", filteredSuppliers);
+  const visibleSuppliers = supplierPage.items;
   document.getElementById("supplierCards").innerHTML = visibleSuppliers.map(s => `
     <div class="supplier-card">
       <div class="supplier-card-top">
@@ -1206,7 +1234,7 @@ function renderDashboard() {
       </div>
       <div class="supplier-card-actions"><button type="button" class="action-btn edit-seller-btn" data-edit-seller="${s.id}" aria-label="Edit ${escapeHtml(s.name)}" title="Edit seller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Edit details</span></button><button type="button" class="action-btn reject" data-delete-seller="${s.id}" aria-label="Delete ${escapeHtml(s.name)}"><span>Delete seller</span></button></div>
     </div>
-  `).join("");
+  `).join("") + registerMoreCards("suppliers", supplierPage.remaining);
   }
   // Recent Quotes
   if (currentPage === "overview") {
@@ -1222,7 +1250,9 @@ function renderDashboard() {
   }
   // All Quotes Table
   if (currentPage === "quotes") {
-  const visibleQuotes = filterRecords(quoteRecords, document.getElementById("quoteSearch")?.value, "", ["supplier","request_code","material","category","note"]);
+  const filteredQuotes = filterRecords(quoteRecords, document.getElementById("quoteSearch")?.value, "", ["supplier","request_code","material","category","note"]);
+  const quotePage = paginateRegister("quotes", filteredQuotes);
+  const visibleQuotes = quotePage.items;
   document.getElementById("allQuotes").innerHTML = visibleQuotes.map(q => `
     <tr class="quote-record-row" data-open-quote="${escapeHtml(q.id)}" tabindex="0" aria-label="Open quotation details for ${escapeHtml(q.supplier)} · ${escapeHtml(q.request_code)}" title="Select to view full quotation details">
       <td class="material">${q.supplier}</td>
@@ -1235,11 +1265,13 @@ function renderDashboard() {
       <td class="quote-actions">
         ${q.has_purchase_order ? '<span class="pill gray">PO linked · locked</span>' : `<button type="button" class="icon-action" data-edit-quote="${q.id}" aria-label="Edit quotation ${q.id}" title="Edit quotation"><i class="hgi-stroke hgi-edit-01" aria-hidden="true"></i></button><button type="button" class="action-btn reject" data-delete-quote="${q.id}">Delete</button>`}</td>
     </tr>
-  `).join("");
+  `).join("") + registerMoreRow("quotes", quotePage.remaining, 8);
   }
   // Orders Table
   if (currentPage === "orders") {
-  const visibleOrders = filterRecords(orders, document.getElementById("orderSearch")?.value, document.getElementById("orderStatusFilter")?.value, ["code","supplier","material","status"]);
+  const filteredOrders = filterRecords(orders, document.getElementById("orderSearch")?.value, document.getElementById("orderStatusFilter")?.value, ["code","supplier","material","status"]);
+  const orderPage = paginateRegister("orders", filteredOrders);
+  const visibleOrders = orderPage.items;
   document.getElementById("allOrders").innerHTML = visibleOrders.map(o => `
     <tr>
       <td class="code">${o.code}</td>
@@ -1258,7 +1290,7 @@ function renderDashboard() {
         ` : ''}
       </td>
     </tr>
-  `).join("");
+  `).join("") + registerMoreRow("orders", orderPage.remaining, 7);
   }
   // Populate analysis dropdown only when the overview is visible.
   if (currentPage === "overview") {
@@ -1272,6 +1304,15 @@ function renderDashboard() {
 
 }
 document.addEventListener("click", async event => {
+  const moreRecords = event.target.closest("[data-register-more]");
+  if (moreRecords) {
+    const type = moreRecords.dataset.registerMore;
+    if (Object.prototype.hasOwnProperty.call(registerPageState, type)) {
+      registerPageState[type] += 1;
+      renderDashboard();
+    }
+    return;
+  }
   const supplierPerformanceRow = event.target.closest("[data-open-supplier]");
   if (supplierPerformanceRow && !event.target.closest("button,a,input,select,textarea")) {
     openSupplierPerformanceDetails(supplierPerformanceRow.dataset.openSupplier);
@@ -2010,11 +2051,30 @@ document.getElementById("quoteForm").addEventListener("submit", async (e) => {
     await fetchDashboard();
   } else showToast(result.detail || "Could not save quotation", true);
 });
-// Register search/filter controls and PDF exports.
+// Search typing is debounced; select changes render immediately. Reset the
+// progressive window so a new filter always starts at its first result page.
+const registerControlTypes = {
+  requestSearch: "requests", requestStatusFilter: "requests",
+  supplierSearch: "suppliers", supplierStatusFilter: "suppliers", supplierCategoryFilter: "suppliers",
+  quoteSearch: "quotes", orderSearch: "orders", orderStatusFilter: "orders"
+};
 ["requestSearch","requestStatusFilter","supplierSearch","supplierStatusFilter","supplierCategoryFilter","quoteSearch","orderSearch","orderStatusFilter"].forEach(id => {
   const control = document.getElementById(id);
-  if (control) control.addEventListener("input", renderDashboard);
-  if (control && control.tagName === "SELECT") control.addEventListener("change", renderDashboard);
+  if (!control) return;
+  const type = registerControlTypes[id];
+  const renderFiltered = () => {
+    if (type) registerPageState[type] = 1;
+    renderDashboard();
+  };
+  if (control.tagName === "SELECT") {
+    control.addEventListener("change", renderFiltered);
+  } else {
+    control.addEventListener("input", () => {
+      if (type) registerPageState[type] = 1;
+      window.clearTimeout(registerSearchTimer);
+      registerSearchTimer = window.setTimeout(renderDashboard, 120);
+    });
+  }
 });
 document.querySelectorAll("[data-export]").forEach(button => button.addEventListener("click", () => exportPdf(button.dataset.export)));
 
