@@ -1,15 +1,14 @@
-const CACHE_NAME = "procureai-shell-v16";
+const CACHE_NAME = "procureai-shell-v17";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/styles.css?v=20261214-register-performance",
-  "/static/app.js?v=20261214-register-performance",
+  "/static/styles.css?v=20261214-mobile-latency",
+  "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261213-android-pwa-performance",
-  "/static/auth.js?v=20261213-android-pwa-performance",
+  "/static/auth.js?v=20261214-mobile-latency",
   "/static/job-completion.js",
   "/static/procureai-icon.svg",
   "/static/d3motion.css?v=20261214-d3motion",
-  "/static/d3motion.js?v=20261214-d3motion"
 ];
 
 self.addEventListener("install", event => {
