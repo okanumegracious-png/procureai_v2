@@ -7,7 +7,9 @@ const APP_SHELL = [
   "/static/interactions.js?v=20261213-android-pwa-performance",
   "/static/auth.js?v=20261213-android-pwa-performance",
   "/static/job-completion.js",
-  "/static/procureai-icon.svg"
+  "/static/procureai-icon.svg",
+  "/static/d3motion.css?v=20261214-d3motion",
+  "/static/d3motion.js?v=20261214-d3motion"
 ];
 
 self.addEventListener("install", event => {
