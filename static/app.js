@@ -149,7 +149,7 @@ document.getElementById("projectCards").addEventListener("click", async event =>
   const create = event.target.closest('[data-modal="projectModal"]');
   if (create) { document.querySelector('.project-page-heading [data-modal="projectModal"]')?.click(); return; }
   const retry = event.target.closest("#retryProjects");
-  if (retry) return loadProjects();
+  if (retry) return loadProjects({force:true});
   const remove = event.target.closest("[data-delete-project]");
   if (remove) {
     const projectId = remove.dataset.deleteProject;
@@ -169,7 +169,7 @@ document.getElementById("projectCards").addEventListener("click", async event =>
       if (!response.ok) throw new Error(data.detail || "Could not delete completed project");
       projectRecords = projectRecords.filter(item => item.project_id !== projectId);
       renderProjectCards();
-      await loadProjectTrends();
+      await loadProjectTrends({force:true});
       showToast("Completed project removed. Historical records were retained.");
     } catch(error) {
       showToast(error.message, true);
@@ -193,7 +193,7 @@ document.getElementById("projectCards").addEventListener("click", async event =>
       if (!response.ok) throw new Error(data.detail || "Could not unarchive project");
       projectRecords = projectRecords.map(item => item.project_id === projectId ? data.project : item);
       renderProjectCards();
-      await loadProjectTrends();
+      await loadProjectTrends({force:true});
       showToast("Project unarchived and restored to the active workspace.");
     } catch(error) {
       showToast(error.message, true);
@@ -235,8 +235,8 @@ document.getElementById("projectWorkspaceContent").addEventListener("click", asy
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not close project");
       renderProjectWorkspace(data.project);
-      await loadProjects();
-      await loadProjectTrends();
+      await loadProjects({force:true});
+      await loadProjectTrends({force:true});
       showToast("Project closed and added to completion trends");
     } catch(error) { showToast(error.message,true); }
     finally { if (closeButton.isConnected) closeButton.disabled = false; }
@@ -255,7 +255,7 @@ document.getElementById("projectWorkspaceContent").addEventListener("click", asy
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not terminate project");
       renderProjectWorkspace(data.project);
-      await loadProjects();
+      await loadProjects({force:true});
       showToast("Project terminated and archived. Existing records were retained.");
     } catch(error) { showToast(error.message,true); }
     finally { if (terminateButton.isConnected) terminateButton.disabled = false; }
@@ -270,8 +270,8 @@ document.getElementById("projectWorkspaceContent").addEventListener("click", asy
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not unarchive project");
       renderProjectWorkspace(data.project);
-      await loadProjects();
-      await loadProjectTrends();
+      await loadProjects({force:true});
+      await loadProjectTrends({force:true});
       showToast("Project unarchived and restored to the active workspace.");
     } catch(error) {
       showToast(error.message, true);
@@ -383,7 +383,7 @@ document.getElementById("projectForm").addEventListener("submit", async event =>
     form.reset();
     document.getElementById("projectModal").classList.remove("open");
     showToast("Project workspace created");
-    await loadProjects();
+    await loadProjects({force:true});
     await openProjectWorkspace(data.project.project_id);
   } catch(error) { showToast(error.message,true); }
   finally { button.disabled = false; }
