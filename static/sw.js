@@ -37,28 +37,32 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
+    // Serve the installed shell immediately, then refresh its cached copy.
+    const cachePromise = caches.open(CACHE_NAME);
+    const networkPromise = fetch(request).then(response => {
+      if (response.ok) cachePromise.then(cache => cache.put("/", response.clone()));
+      return response;
+    });
+    event.waitUntil(networkPromise.catch(() => {}));
     event.respondWith(
-      fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put("/", copy));
-        }
-        return response;
-      }).catch(() => caches.match("/"))
+      cachePromise.then(cache => cache.match("/"))
+        .then(cached => cached || networkPromise)
+        .catch(() => networkPromise)
     );
     return;
   }
 
   if (url.pathname.startsWith("/static/") || url.pathname === "/manifest.webmanifest") {
-    // Prefer the deployed asset on every load; use the cached shell only when offline.
+    // Shell assets are versioned and pre-cached during install. Cache-first
+    // avoids a network round-trip for every asset when opening the Android PWA.
     event.respondWith(
-      fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
         return response;
-      }).catch(() => caches.match(request))
+      })
     );
   }
 });
