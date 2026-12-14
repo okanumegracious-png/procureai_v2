@@ -27,7 +27,7 @@ jobs:
       - name: Build production Docker image
         run: docker build -t procureai-ci .
       - name: Check browser JavaScript syntax
-        run: node --check static/app.js && node --check static/auth.js && node --check static/job-completion.js && node --check static/billing.js
+        run: node --check static/app.js && node --check static/auth.js && node --check static/job-completion.js && node --check static/billing.js && node --check static/d3motion.js
       - name: Run regression suite
         env:
           PROCUREAI_AUTO_BACKUP: "false"
