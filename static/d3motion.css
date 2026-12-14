@@ -1,0 +1,36 @@
+/* D3 Motion Pro interaction foundation for ProcureAI.
+   Keep the existing Manrope / DM Sans typography and procurement-green brand. */
+:root {
+  --d3-surface-app: #f6f8fb;
+  --d3-surface-card: #ffffff;
+  --d3-surface-raised: #ffffff;
+  --d3-accent: #15966c;
+  --d3-spring-stiffness: 620;
+  --d3-spring-damping: 36;
+  --d3-radius-card: 12px;
+  --d3-radius-control: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .metric, .panel, .supplier-card, .workspace-choice, .intelligence-panel {
+    transition: box-shadow 180ms cubic-bezier(.2,.8,.2,1), border-color 180ms cubic-bezier(.2,.8,.2,1);
+  }
+  .btn, .icon-btn, .close, .action-btn, .nav-item {
+    transition: background-color 160ms cubic-bezier(.2,.8,.2,1),
+                color 160ms cubic-bezier(.2,.8,.2,1),
+                border-color 160ms cubic-bezier(.2,.8,.2,1);
+  }
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .metric:hover, .panel:hover, .supplier-card:hover, .workspace-choice:hover {
+    border-color: #d9e3dd;
+    box-shadow: 0 8px 24px rgba(20,39,31,.055);
+  }
+}
+button:focus-visible, a:focus-visible, [role="button"]:focus-visible,
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid rgba(21,150,108,.38);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion:reduce) {
+  .d3-spring-pressed { scale: 1 !important; }
+}
