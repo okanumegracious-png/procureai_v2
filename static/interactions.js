@@ -77,20 +77,21 @@
   });
 
   // Dialog transitions follow the existing .open contract and focus-management code.
+  // Only touch the class when it is out of sync. Calling classList.add() with a
+  // token that is already present still rewrites the class attribute, which
+  // re-triggers this observer and freezes the page in an endless microtask loop.
+  const syncDialogVisibility = backdrop => {
+    if (!backdrop?.classList?.contains("modal-backdrop")) return;
+    const visible = backdrop.classList.contains("open");
+    if (backdrop.classList.contains("interaction-visible") === visible) return;
+    backdrop.classList.toggle("interaction-visible", visible);
+  };
   const dialogObserver = new MutationObserver(records => {
-    for (const record of records) {
-      const backdrop = record.target;
-      if (!backdrop.classList?.contains("modal-backdrop")) continue;
-      if (backdrop.classList.contains("open")) {
-        backdrop.classList.add("interaction-visible");
-      } else {
-        backdrop.classList.remove("interaction-visible");
-      }
-    }
+    for (const record of records) syncDialogVisibility(record.target);
   });
   document.querySelectorAll(".modal-backdrop").forEach(backdrop => {
     dialogObserver.observe(backdrop, { attributes: true, attributeFilter: ["class"] });
-    if (backdrop.classList.contains("open")) backdrop.classList.add("interaction-visible");
+    syncDialogVisibility(backdrop);
   });
 
   // Prevent stale animation classes when the browser restores a page from bfcache.

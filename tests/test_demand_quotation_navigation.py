@@ -23,3 +23,11 @@ def test_public_account_creation_keeps_the_admin_login_available():
     assert 'name="registration_number"' in page
     assert 'name="industry"' in page
     assert 'submitMagicRequest(registerForm, "register"' in auth
+
+
+def test_modal_visibility_observer_only_toggles_on_state_change():
+    interactions = (ROOT / "static" / "interactions.js").read_text(encoding="utf-8")
+    # Adding a class that is already present still rewrites the class attribute and
+    # re-triggers the observer. Only toggle when the state actually differs.
+    assert 'if (backdrop.classList.contains("interaction-visible") === visible) return;' in interactions
+    assert 'backdrop.classList.toggle("interaction-visible", visible);' in interactions
