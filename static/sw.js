@@ -1,9 +1,9 @@
-const CACHE_NAME = "procureai-shell-v15";
+const CACHE_NAME = "procureai-shell-v16";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/styles.css?v=20261213-android-pwa-performance",
-  "/static/app.js?v=20261213-android-pwa-performance",
+  "/static/styles.css?v=20261214-register-performance",
+  "/static/app.js?v=20261214-register-performance",
   "/static/interactions.js?v=20261213-android-pwa-performance",
   "/static/auth.js?v=20261213-android-pwa-performance",
   "/static/job-completion.js",
