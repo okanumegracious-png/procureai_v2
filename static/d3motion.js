@@ -6,6 +6,7 @@
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const pressable = "button:not(:disabled), .nav-item, [data-metric-page], .action-btn";
   const active = new WeakMap();
+  const pressed = new Set();
   const stiffness = 620;
   const damping = 36;
   const restSpeed = 0.0015;
@@ -47,16 +48,15 @@
     if (event.button !== 0) return;
     const element = event.target.closest(pressable);
     if (!element) return;
+    pressed.add(element);
     animateScale(element, 0.985);
   }, { passive: true });
 
   function release(event) {
     const element = event.target?.closest?.(pressable);
-    if (element) animateScale(element, 1);
-    document.querySelectorAll(".d3-spring-pressed").forEach(node => {
-      node.classList.remove("d3-spring-pressed");
-      animateScale(node, 1);
-    });
+    if (element) pressed.add(element);
+    pressed.forEach(node => animateScale(node, 1));
+    pressed.clear();
   }
   document.addEventListener("pointerup", release, true);
   document.addEventListener("pointercancel", release, true);
