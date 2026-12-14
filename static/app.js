@@ -51,8 +51,17 @@ let dashboardData = {};
 let quoteRecords = [];
 let parsedQuoteLineItems = [];
 let projectRecords = [];
+let projectRecordsLoaded = false;
+let projectLoadPromise = null;
+let projectRecordsFetchedAt = 0;
+let projectTrendsLoaded = false;
+let projectTrendsPromise = null;
 let activeProjectId = null;
 let invoiceRecords = [];
+let invoiceRecordsLoaded = false;
+let invoiceLoadPromise = null;
+let invoiceRecordsFetchedAt = 0;
+let invoiceSearchTimer = 0;
 
 // Registers are progressively rendered so a large workspace never inserts
 // every row/card into the Android DOM in one navigation frame.
@@ -431,40 +440,60 @@ function dueBadge(status, label) {
   const tone = status === "overdue" ? "overdue" : status === "due_soon" || status === "due_today" ? "soon" : status === "complete" ? "complete" : status === "unscheduled" ? "unscheduled" : "ontime";
   return `<span class="project-due-badge ${tone}">${escapeHtml(label || "No due date")}</span>`;
 }
-async function loadProjects() {
+async function loadProjects({force = false} = {}) {
   const grid = document.getElementById("projectCards");
   if (!grid) return;
-  grid.innerHTML = '<div class="project-loading">Loading project workspaces…</div>';
-  try {
-    const response = await apiFetch(`${API}/projects`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "Could not load projects");
-    projectRecords = data.projects || [];
-    renderProjectCards();
-  } catch (error) {
-    grid.innerHTML = `<div class="project-empty"><h3>Projects could not be loaded</h3><p>${escapeHtml(error.message)}</p><button class="btn btn-ghost" id="retryProjects">Try again</button></div>`;
-  }
+  const fresh = projectRecordsLoaded && Date.now() - projectRecordsFetchedAt < 30000;
+  if (projectRecordsLoaded) renderProjectCards();
+  if (fresh && !force) return;
+  if (projectLoadPromise) return projectLoadPromise;
+  if (!projectRecordsLoaded) grid.innerHTML = '<div class="project-loading">Loading project workspaces…</div>';
+  projectLoadPromise = (async () => {
+    try {
+      const response = await apiFetch(`${API}/projects`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load projects");
+      projectRecords = data.projects || [];
+      projectRecordsLoaded = true;
+      projectRecordsFetchedAt = Date.now();
+      if (currentPage === "projects") renderProjectCards();
+    } catch (error) {
+      if (!projectRecordsLoaded) {
+        grid.innerHTML = `<div class="project-empty"><h3>Projects could not be loaded</h3><p>${escapeHtml(error.message)}</p><button class="btn btn-ghost" id="retryProjects">Try again</button></div>`;
+      } else if (currentPage === "projects") {
+        showToast("Showing saved project data. Refresh when your connection is stable.", true);
+      }
+    }
+  })();
+  try { await projectLoadPromise; }
+  finally { projectLoadPromise = null; }
 }
-async function loadProjectTrends() {
+async function loadProjectTrends({force = false} = {}) {
   const panel = document.getElementById("projectTrendsPanel");
-  if (!panel) return;
-  try {
-    const response = await apiFetch(`${API}/projects/trends`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "Could not load completion trends");
-    const months = data.months || [];
-    const maxCount = Math.max(1,...months.map(item=>Number(item.count||0)));
-    const featured = data.project_of_the_month;
-    panel.innerHTML = `
-      <div class="project-trends-head"><div><span class="eyebrow">DELIVERY PERFORMANCE</span><h2>Project completion trends</h2><p>Track projects formally closed as completed. Only closed projects count toward these figures.</p></div><div class="project-trends-total"><strong>${Number(data.completed_this_month||0)}</strong><span>completed in ${escapeHtml(data.current_month)}</span></div></div>
-      <div class="project-month-feature">${featured ? `
-        <div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH · ${escapeHtml(data.current_month)}</span><h3>${escapeHtml(featured.title)}</h3><p>${escapeHtml(featured.client_name || "Client not specified")} · Completed ${new Date(featured.completed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</p><small>Closed by ${escapeHtml(featured.closed_by || "Workspace user")}</small></div>
-      ` : `<div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH</span><h3>No completed project yet</h3><p>Close a finished project to feature it here and include it in the monthly trends.</p></div>`}</div>
-      <div class="project-trend-chart"><div class="project-trend-chart-head"><b>Monthly completions</b><span>Last 12 months</span></div><div class="project-trend-bars">${months.map(item=>`<div class="project-trend-column" title="${escapeHtml(item.label)}: ${Number(item.count)} completed"><div class="project-trend-bar-track"><i style="height:${Math.max(item.count?8:0,Number(item.count||0)/maxCount*100)}%"></i></div><b>${Number(item.count||0)}</b><small>${escapeHtml(item.label.split(" ")[0])}</small></div>`).join("")}</div></div>
-      <div class="project-trend-history"><b>Completed projects by month</b><div>${months.filter(item=>item.count).slice().reverse().map(item=>`<span><strong>${escapeHtml(item.label)}</strong><small>${item.projects.map(p=>escapeHtml(p.title)).join(" · ")}</small><em>${item.count}</em></span>`).join("") || '<p class="project-muted">No projects have been closed yet.</p>'}</div></div>`;
-  } catch(error) {
-    panel.innerHTML = `<div class="project-empty"><h3>Trends unavailable</h3><p>${escapeHtml(error.message)}</p></div>`;
-  }
+  if (!panel || (projectTrendsLoaded && !force)) return;
+  if (projectTrendsPromise) return projectTrendsPromise;
+  projectTrendsPromise = (async () => {
+    try {
+      const response = await apiFetch(`${API}/projects/trends`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load completion trends");
+      const months = data.months || [];
+      const maxCount = Math.max(1,...months.map(item=>Number(item.count||0)));
+      const featured = data.project_of_the_month;
+      panel.innerHTML = `
+        <div class="project-trends-head"><div><span class="eyebrow">DELIVERY PERFORMANCE</span><h2>Project completion trends</h2><p>Track projects formally closed as completed. Only closed projects count toward these figures.</p></div><div class="project-trends-total"><strong>${Number(data.completed_this_month||0)}</strong><span>completed in ${escapeHtml(data.current_month)}</span></div></div>
+        <div class="project-month-feature">${featured ? `
+          <div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH · ${escapeHtml(data.current_month)}</span><h3>${escapeHtml(featured.title)}</h3><p>${escapeHtml(featured.client_name || "Client not specified")} · Completed ${new Date(featured.completed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</p><small>Closed by ${escapeHtml(featured.closed_by || "Workspace user")}</small></div>
+        ` : `<div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH</span><h3>No completed project yet</h3><p>Close a finished project to feature it here and include it in the monthly trends.</p></div>`}</div>
+        <div class="project-trend-chart"><div class="project-trend-chart-head"><b>Monthly completions</b><span>Last 12 months</span></div><div class="project-trend-bars">${months.map(item=>`<div class="project-trend-column" title="${escapeHtml(item.label)}: ${Number(item.count)} completed"><div class="project-trend-bar-track"><i style="height:${Math.max(item.count?8:0,Number(item.count||0)/maxCount*100)}%"></i></div><b>${Number(item.count||0)}</b><small>${escapeHtml(item.label.split(" ")[0])}</small></div>`).join("")}</div></div>
+        <div class="project-trend-history"><b>Completed projects by month</b><div>${months.filter(item=>item.count).slice().reverse().map(item=>`<span><strong>${escapeHtml(item.label)}</strong><small>${item.projects.map(p=>escapeHtml(p.title)).join(" · ")}</small><em>${item.count}</em></span>`).join("") || '<p class="project-muted">No projects have been closed yet.</p>'}</div></div>`;
+      projectTrendsLoaded = true;
+    } catch(error) {
+      if (!projectTrendsLoaded) panel.innerHTML = `<div class="project-empty"><h3>Trends unavailable</h3><p>${escapeHtml(error.message)}</p></div>`;
+    }
+  })();
+  try { await projectTrendsPromise; }
+  finally { projectTrendsPromise = null; }
 }
 function renderProjectCards() {
   const grid = document.getElementById("projectCards");
@@ -773,35 +802,60 @@ function exportPdf(type) {
   popup.document.open(); popup.document.write(reportHtml); popup.document.close();
 }
 
-async function loadInvoices() {
+function renderInvoiceRegister() {
   const body = document.getElementById("allInvoices");
   if (!body) return;
-  try {
-    const response = await apiFetch(`${API}/invoices`);
-    const raw = await response.text();
-    let data;
-    try { data = raw ? JSON.parse(raw) : {}; }
-    catch { throw new Error(`Invoice register returned an unexpected server response (HTTP ${response.status}). Please refresh and try again.`); }
-    if (!response.ok) throw new Error(data.detail || `Could not load invoices (HTTP ${response.status})`);
-    invoiceRecords = data.invoices || [];
-    const search = document.getElementById("invoiceSearch")?.value || "";
-    const status = document.getElementById("invoiceStatusFilter")?.value || "";
-    const visible = filterRecords(invoiceRecords, search, status, ["invoice_number","order_code","supplier","material","status"]);
-    body.innerHTML = visible.map(invoice => `
-      <tr>
-        <td class="code">${escapeHtml(invoice.invoice_number)}</td>
-        <td>${escapeHtml(invoice.order_code)}</td>
-        <td class="material">${escapeHtml(invoice.supplier)}</td>
-        <td>${escapeHtml(invoice.material)}</td>
-        <td>${formatMoney(invoice.total)}</td>
-        <td>${escapeHtml(invoice.issue_date)}</td>
-        <td>${escapeHtml(invoice.due_date)}</td>
-        <td><span class="pill ${invoice.status === "Paid" ? "green" : "amber"}">${escapeHtml(invoice.status)}</span></td>
-        <td><button type="button" class="action-btn" data-export-invoice="${invoice.id}"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> PDF</button>${invoice.status !== "Paid" ? ` <button type="button" class="action-btn" data-mark-invoice-paid="${invoice.id}">Mark paid</button>` : ""}</td>
-      </tr>`).join("") || '<tr><td colspan="9" class="empty-state">No invoices match this view. Generate one from an approved purchase order.</td></tr>';
-  } catch (error) {
-    body.innerHTML = `<tr><td colspan="9">${escapeHtml(error.message)}</td></tr>`;
-  }
+  const search = document.getElementById("invoiceSearch")?.value || "";
+  const status = document.getElementById("invoiceStatusFilter")?.value || "";
+  const visible = filterRecords(invoiceRecords, search, status, ["invoice_number","order_code","supplier","material","status"]);
+  body.innerHTML = visible.map(invoice => `
+    <tr>
+      <td class="code">${escapeHtml(invoice.invoice_number)}</td>
+      <td>${escapeHtml(invoice.order_code)}</td>
+      <td class="material">${escapeHtml(invoice.supplier)}</td>
+      <td>${escapeHtml(invoice.material)}</td>
+      <td>${formatMoney(invoice.total)}</td>
+      <td>${escapeHtml(invoice.issue_date)}</td>
+      <td>${escapeHtml(invoice.due_date)}</td>
+      <td><span class="pill ${invoice.status === "Paid" ? "green" : "amber"}">${escapeHtml(invoice.status)}</span></td>
+      <td><button type="button" class="action-btn" data-export-invoice="${invoice.id}"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> PDF</button>${invoice.status !== "Paid" ? ` <button type="button" class="action-btn" data-mark-invoice-paid="${invoice.id}">Mark paid</button>` : ""}</td>
+    </tr>`).join("") || '<tr><td colspan="9" class="empty-state">No invoices match this view. Generate one from an approved purchase order.</td></tr>';
+}
+async function loadInvoices({force = false} = {}) {
+  const body = document.getElementById("allInvoices");
+  if (!body) return;
+  const fresh = invoiceRecordsLoaded && Date.now() - invoiceRecordsFetchedAt < 30000;
+  if (invoiceRecordsLoaded) renderInvoiceRegister();
+  if (fresh && !force) return;
+  if (invoiceLoadPromise) return invoiceLoadPromise;
+  if (!invoiceRecordsLoaded) body.innerHTML = '<tr><td colspan="9" class="empty-state">Loading invoices…</td></tr>';
+  invoiceLoadPromise = (async () => {
+    try {
+      const response = await apiFetch(`${API}/invoices`);
+      const raw = await response.text();
+      let data;
+      try { data = raw ? JSON.parse(raw) : {}; }
+      catch { throw new Error(`Invoice register returned an unexpected server response (HTTP ${response.status}). Please refresh and try again.`); }
+      if (!response.ok) throw new Error(data.detail || `Could not load invoices (HTTP ${response.status})`);
+      invoiceRecords = data.invoices || [];
+      invoiceRecordsLoaded = true;
+      invoiceRecordsFetchedAt = Date.now();
+      if (currentPage === "invoices") renderInvoiceRegister();
+    } catch (error) {
+      if (!invoiceRecordsLoaded) body.innerHTML = `<tr><td colspan="9">${escapeHtml(error.message)}</td></tr>`;
+    }
+  })();
+  try { await invoiceLoadPromise; }
+  finally { invoiceLoadPromise = null; }
+}
+function prefetchWorkspaceViews() {
+  const prefetch = () => {
+    void loadProjects();
+    void loadInvoices();
+    void loadProjectTrends();
+  };
+  if ("requestIdleCallback" in window) window.requestIdleCallback(prefetch, {timeout: 1200});
+  else window.setTimeout(prefetch, 350);
 }
 async function createInvoice(orderId) {
   if (!window.confirm("Generate an invoice from this approved purchase order? The invoice will use the approved PO quantities and totals.")) return;
@@ -813,6 +867,7 @@ async function createInvoice(orderId) {
     catch { throw new Error(`Invoice request returned an unexpected server response (HTTP ${response.status}). Check the invoice register before retrying to avoid duplicates.`); }
     if (!response.ok) throw new Error(data.detail || `Could not create invoice (HTTP ${response.status})`);
     showToast("Invoice " + data.invoice_number + " created");
+    invoiceRecordsLoaded = false;
     await fetchDashboard();
     document.querySelector('.nav-item[data-page="invoices"]')?.click();
   } catch (error) { showToast(error.message, true); }
@@ -856,8 +911,11 @@ async function exportInvoice(invoiceId) {
     showToast(error.message, true);
   }
 }
-document.getElementById("invoiceSearch")?.addEventListener("input", loadInvoices);
-document.getElementById("invoiceStatusFilter")?.addEventListener("change", loadInvoices);
+document.getElementById("invoiceSearch")?.addEventListener("input", () => {
+  window.clearTimeout(invoiceSearchTimer);
+  invoiceSearchTimer = window.setTimeout(renderInvoiceRegister, 100);
+});
+document.getElementById("invoiceStatusFilter")?.addEventListener("change", renderInvoiceRegister);
 document.addEventListener("click", async event => {
   const create = event.target.closest("[data-create-invoice]");
   if (create) return createInvoice(create.dataset.createInvoice);
@@ -872,7 +930,7 @@ document.addEventListener("click", async event => {
       const response = await apiFetch(`${API}/invoices/${encodeURIComponent(paid.dataset.markInvoicePaid)}/paid`, {method:"POST"});
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not update invoice");
-      showToast("Invoice marked as paid"); await fetchDashboard(); await loadInvoices();
+      showToast("Invoice marked as paid"); invoiceRecordsLoaded = false; await fetchDashboard(); await loadInvoices({force:true});
     } catch (error) { showToast(error.message, true); }
   }
 });
