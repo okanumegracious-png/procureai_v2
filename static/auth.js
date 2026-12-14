@@ -70,9 +70,13 @@
     try { window.localStorage.setItem(onboardingSeenKey(), "1"); } catch (error) { /* storage may be unavailable */ }
     showWorkspace();
     try {
-      // Load the company currency before rendering money values.
-      if (typeof loadCompanyProfile === "function") await loadCompanyProfile();
-      if (typeof fetchDashboard === "function") await fetchDashboard();
+      // Start independent startup requests together to remove a full network round-trip.
+      const startupTasks = [];
+      if (typeof loadCompanyProfile === "function") startupTasks.push(loadCompanyProfile());
+      if (typeof fetchDashboard === "function") startupTasks.push(fetchDashboard());
+      await Promise.all(startupTasks);
+      // Warm slower sections in the background so navigation does not wait on the network.
+      if (typeof prefetchWorkspaceViews === "function") prefetchWorkspaceViews();
       // Backups are loaded only when the user opens Settings, not on every workspace entry.
     } catch (error) {
       console.error("Workspace data could not be loaded:", error);
