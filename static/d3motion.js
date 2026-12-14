@@ -18,7 +18,7 @@
       return;
     }
     let state = active.get(element);
-    if (!state) state = { value: 1, velocity: 0, target, frame: 0, last: 0 };
+    if (!state) state = { value: Number.parseFloat(element.style.scale) || 1, velocity: 0, target, frame: 0, last: 0 };
     state.target = target;
     if (!state.frame) {
       state.last = 0;
@@ -31,9 +31,10 @@
         state.value += state.velocity * dt;
         element.style.scale = state.value.toFixed(4);
         if (Math.abs(state.velocity) < restSpeed && Math.abs(state.value - state.target) < restDistance) {
-          element.style.scale = "";
+          if (state.target === 1) element.style.scale = "";
+          else element.style.scale = state.target.toFixed(4);
           state.frame = 0;
-          state.value = 1;
+          state.value = state.target;
           state.velocity = 0;
           active.delete(element);
           return;
