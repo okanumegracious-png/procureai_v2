@@ -945,3 +945,9 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 @media(prefers-reduced-motion:reduce){
   .page.page-enter,.modal-backdrop .modal,button:disabled::after{animation:none!important;transition:none!important;transform:none!important}
 }
+
+
+/* Progressive register rendering controls */
+.register-load-more td { text-align: center; padding: 16px; }
+.register-load-more .btn { min-height: 42px; white-space: nowrap; }
+.register-load-more-cards { grid-column: 1 / -1; display: flex; justify-content: center; padding: 12px 0 4px; }
