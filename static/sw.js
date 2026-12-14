@@ -40,8 +40,8 @@ self.addEventListener("fetch", event => {
     // Serve the installed shell immediately, then refresh its cached copy.
     const cachePromise = caches.open(CACHE_NAME);
     const networkPromise = fetch(request).then(response => {
-      if (response.ok) cachePromise.then(cache => cache.put("/", response.clone()));
-      return response;
+      if (!response.ok) return response;
+      return cachePromise.then(cache => cache.put("/", response.clone())).then(() => response);
     });
     event.waitUntil(networkPromise.catch(() => {}));
     event.respondWith(
