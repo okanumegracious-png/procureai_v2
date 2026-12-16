@@ -2,6 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101b2d">
+<meta name="color-scheme" content="light dark">
+<script>
+  (function () {
+    try {
+      var stored = localStorage.getItem("procureai-theme");
+      var dark = stored === "dark" || (stored !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    } catch (error) {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+  })();
+</script>
 <title>Billing & plan | ProcureAI</title>
 <link rel="stylesheet" href="/static/styles.css">
 <style>
@@ -28,12 +42,13 @@
 .billing-error{color:#bd4d55;padding:14px 0}
 @media(max-width:700px){.billing-wrap{padding:24px 16px}.billing-grid,.billing-plan-list{grid-template-columns:1fr}.billing-head{flex-direction:column}.billing-head h1{font-size:25px}}
 </style>
+<link rel="stylesheet" href="/static/dark-mode.css?v=20261216-dark-mode">
 </head>
 <body>
 <main class="billing-wrap">
   <header class="billing-head">
     <div><a class="billing-back" href="/">ProcureAI workspace</a><h1>Billing & plan</h1><p>Manage your ProcureAI subscription, trial and invoice allowance.</p></div>
-    <button class="btn btn-ghost" id="refreshBilling">Refresh</button>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button class="btn btn-ghost" id="refreshBilling">Refresh</button></div>
   </header>
   <div id="billingMessage" class="billing-error" role="status"></div>
   <section class="billing-grid">
@@ -43,5 +58,6 @@
   <section style="margin-top:28px"><h2>Choose a plan</h2><p class="billing-muted">All new organisations receive a 14-day Professional trial. Checkout opens a secure Bachs payment page when sandbox credentials are configured. NGN plans are paid monthly by one-off checkout; USD plans can renew automatically.</p><div class="billing-plan-list" id="planList"></div></section>
   <section class="billing-card" style="margin-top:28px"><h2>Payment history</h2><div id="paymentHistory" class="billing-muted">No payment history loaded.</div></section>
 </main>
+<script src="/static/theme.js?v=20261216-dark-mode"></script>
 <script src="/static/billing.js" defer></script>
 </body></html>

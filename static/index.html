@@ -3,6 +3,19 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101b2d">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem("procureai-theme");
+        var dark = stored === "dark" || (stored !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      } catch (error) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
   <meta name="description" content="ProcureAI industrial procurement and operations workspace.">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/static/procureai-icon.svg" type="image/svg+xml">
@@ -12,9 +25,14 @@
   <title>ProcureAI — Industrial operations workspace</title>
   <link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css">
   <link rel="stylesheet" href="/static/styles.css?v=20261207-signup-dialogs">
+  <link rel="stylesheet" href="/static/dark-mode.css?v=20261216-dark-mode">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
+  <button class="login-theme-toggle theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
+    <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg>
+    <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+  </button>
   <form class="login-card" id="loginForm" method="post" action="/api/auth/login">
     <div class="login-brand"><span class="brand-mark">P</span><span>procure<span class="brand-ai">ai</span></span></div>
     <span class="eyebrow">PRIVATE WORKSPACE</span><h1>Welcome back</h1><p>Sign in to access your procurement workspace.</p>
@@ -49,7 +67,7 @@
   <div class="onboarding-shell">
     <header class="onboarding-topbar">
       <a class="onboarding-brand onboarding-mark-only" href="#" aria-label="ProcureAI home"><span class="brand-mark">P</span></a>
-      <div class="onboarding-session"><button type="button" class="btn btn-primary onboarding-enter-top" id="topEnterWorkspaceBtn">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
+      <div class="onboarding-session"><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button type="button" class="btn btn-primary onboarding-enter-top" id="topEnterWorkspaceBtn">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
     </header>
 
     <section class="onboarding-hero">
@@ -149,7 +167,7 @@
     <header class="topbar">
       <button class="mobile-menu" id="mobileMenu" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><i class="hgi-stroke hgi-menu-01" aria-hidden="true"></i></button>
       <div class="crumb">Workspace <span>/</span> <b id="crumbTitle">Overview</b></div>
-      <div class="top-actions"><span class="live-dot"></span><span class="system-label">Private workspace</span><button class="btn btn-install" id="installAppBtn" type="button" hidden><span aria-hidden="true"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i></span> Install app</button><button class="signout-btn" id="logoutBtn" type="button">Sign out</button><div class="top-avatar">GO</div></div>
+      <div class="top-actions"><span class="live-dot"></span><span class="system-label">Private workspace</span><button class="btn btn-install" id="installAppBtn" type="button" hidden><span aria-hidden="true"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i></span> Install app</button><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button class="signout-btn" id="logoutBtn" type="button">Sign out</button><div class="top-avatar">GO</div></div>
     </header>
 
     <section class="page active" id="page-overview">
@@ -404,6 +422,7 @@
 </div></div>
 <footer class="app-creator-footer">Created by Gracious - +2348036421877</footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/theme.js?v=20261216-dark-mode"></script>
 <script src="/static/app.js?v=20261207-signup-dialogs"></script>
 <script src="/static/auth.js?v=20261207-signup-dialogs"></script>
 <script src="/static/job-completion.js"></script>
