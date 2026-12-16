@@ -51,8 +51,38 @@ let dashboardData = {};
 let quoteRecords = [];
 let parsedQuoteLineItems = [];
 let projectRecords = [];
+let projectRecordsLoaded = false;
+let projectLoadPromise = null;
+let projectRecordsFetchedAt = 0;
+let projectTrendsLoaded = false;
+let projectTrendsPromise = null;
 let activeProjectId = null;
 let invoiceRecords = [];
+let invoiceRecordsLoaded = false;
+let invoiceLoadPromise = null;
+let invoiceRecordsFetchedAt = 0;
+let invoiceSearchTimer = 0;
+
+// Registers are progressively rendered so a large workspace never inserts
+// every row/card into the Android DOM in one navigation frame.
+const REGISTER_PAGE_SIZE = 40;
+const registerPageState = { requests: 1, suppliers: 1, quotes: 1, orders: 1 };
+let registerSearchTimer = 0;
+function paginateRegister(type, rows) {
+  const page = Math.max(1, Number(registerPageState[type] || 1));
+  const end = page * REGISTER_PAGE_SIZE;
+  return { items: rows.slice(0, end), remaining: Math.max(0, rows.length - end) };
+}
+function registerMoreRow(type, remaining, colspan) {
+  if (!remaining) return "";
+  const next = Math.min(REGISTER_PAGE_SIZE, remaining);
+  return `<tr class="register-load-more"><td colspan="${colspan}"><button type="button" class="btn btn-ghost" data-register-more="${type}">Show ${next} more · ${remaining} remaining</button></td></tr>`;
+}
+function registerMoreCards(type, remaining) {
+  if (!remaining) return "";
+  const next = Math.min(REGISTER_PAGE_SIZE, remaining);
+  return `<div class="register-load-more register-load-more-cards"><button type="button" class="btn btn-ghost" data-register-more="${type}">Show ${next} more · ${remaining} remaining</button></div>`;
+}
 // --- Navigation ---
 document.querySelectorAll(".nav-item").forEach(btn => {
   btn.addEventListener("click", (e) => {
@@ -60,7 +90,12 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
     btn.classList.add("active");
     const page = btn.dataset.page;
+    currentPage = page;
     document.getElementById(`page-${page}`).classList.add("active");
+    // Paint the destination immediately; build its register on the next frame.
+    if (dashboardData && dashboardData.metrics) {
+      requestAnimationFrame(() => { if (currentPage === page) renderDashboard(); });
+    }
     document.getElementById("crumbTitle").textContent = btn.textContent.trim().split(" ")[0];
     if (page === "overview") loadProjectTrends();
     if (page === "settings") loadDatabaseBackups();
@@ -114,7 +149,7 @@ document.getElementById("projectCards").addEventListener("click", async event =>
   const create = event.target.closest('[data-modal="projectModal"]');
   if (create) { document.querySelector('.project-page-heading [data-modal="projectModal"]')?.click(); return; }
   const retry = event.target.closest("#retryProjects");
-  if (retry) return loadProjects();
+  if (retry) return loadProjects({force:true});
   const remove = event.target.closest("[data-delete-project]");
   if (remove) {
     const projectId = remove.dataset.deleteProject;
@@ -134,7 +169,7 @@ document.getElementById("projectCards").addEventListener("click", async event =>
       if (!response.ok) throw new Error(data.detail || "Could not delete completed project");
       projectRecords = projectRecords.filter(item => item.project_id !== projectId);
       renderProjectCards();
-      await loadProjectTrends();
+      await loadProjectTrends({force:true});
       showToast("Completed project removed. Historical records were retained.");
     } catch(error) {
       showToast(error.message, true);
@@ -158,7 +193,7 @@ document.getElementById("projectCards").addEventListener("click", async event =>
       if (!response.ok) throw new Error(data.detail || "Could not unarchive project");
       projectRecords = projectRecords.map(item => item.project_id === projectId ? data.project : item);
       renderProjectCards();
-      await loadProjectTrends();
+      await loadProjectTrends({force:true});
       showToast("Project unarchived and restored to the active workspace.");
     } catch(error) {
       showToast(error.message, true);
@@ -200,8 +235,8 @@ document.getElementById("projectWorkspaceContent").addEventListener("click", asy
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not close project");
       renderProjectWorkspace(data.project);
-      await loadProjects();
-      await loadProjectTrends();
+      await loadProjects({force:true});
+      await loadProjectTrends({force:true});
       showToast("Project closed and added to completion trends");
     } catch(error) { showToast(error.message,true); }
     finally { if (closeButton.isConnected) closeButton.disabled = false; }
@@ -220,7 +255,7 @@ document.getElementById("projectWorkspaceContent").addEventListener("click", asy
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not terminate project");
       renderProjectWorkspace(data.project);
-      await loadProjects();
+      await loadProjects({force:true});
       showToast("Project terminated and archived. Existing records were retained.");
     } catch(error) { showToast(error.message,true); }
     finally { if (terminateButton.isConnected) terminateButton.disabled = false; }
@@ -235,8 +270,8 @@ document.getElementById("projectWorkspaceContent").addEventListener("click", asy
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not unarchive project");
       renderProjectWorkspace(data.project);
-      await loadProjects();
-      await loadProjectTrends();
+      await loadProjects({force:true});
+      await loadProjectTrends({force:true});
       showToast("Project unarchived and restored to the active workspace.");
     } catch(error) {
       showToast(error.message, true);
@@ -348,7 +383,7 @@ document.getElementById("projectForm").addEventListener("submit", async event =>
     form.reset();
     document.getElementById("projectModal").classList.remove("open");
     showToast("Project workspace created");
-    await loadProjects();
+    await loadProjects({force:true});
     await openProjectWorkspace(data.project.project_id);
   } catch(error) { showToast(error.message,true); }
   finally { button.disabled = false; }
@@ -376,17 +411,23 @@ async function populateRequestProjects(selectedProjectId = "") {
   }
 }
 async function fetchDashboard() {
-  const res = await apiFetch(`${API}/dashboard`);
-  const data = await res.json();
-  dashboardData = data;
-  const quoteResponse = await apiFetch(`${API}/quotes`);
-  const quoteData = quoteResponse.ok ? await quoteResponse.json() : { quotes: [] };
+  // Fetch independent workspace registers together to avoid serial network waits on mobile.
+  const [dashboardResponse, quoteResponse, rfqResponse, invoiceResponse] = await Promise.all([
+    apiFetch(`${API}/dashboard`),
+    apiFetch(`${API}/quotes`),
+    apiFetch(`${API}/rfq/status`),
+    apiFetch(`${API}/invoices`)
+  ]);
+  if (!dashboardResponse.ok) throw new Error("Could not load the workspace dashboard.");
+  const [data, quoteData, rfqData, invoiceData] = await Promise.all([
+    dashboardResponse.json(),
+    quoteResponse.ok ? quoteResponse.json() : Promise.resolve({quotes:[]}),
+    rfqResponse.ok ? rfqResponse.json() : Promise.resolve({requests:[]}),
+    invoiceResponse.ok ? invoiceResponse.json() : Promise.resolve({invoices:[]})
+  ]);
+  dashboardData = data || {};
   quoteRecords = quoteData.quotes || [];
-  const rfqResponse = await apiFetch(`${API}/rfq/status`);
-  const rfqData = rfqResponse.ok ? await rfqResponse.json() : {requests:[]};
   dashboardData.rfqStatus = Object.fromEntries((rfqData.requests || []).map(item => [String(item.request_id), item]));
-  const invoiceResponse = await apiFetch(`${API}/invoices`);
-  const invoiceData = invoiceResponse.ok ? await invoiceResponse.json() : { invoices: [] };
   invoiceRecords = invoiceData.invoices || [];
   renderDashboard();
 }
@@ -399,40 +440,60 @@ function dueBadge(status, label) {
   const tone = status === "overdue" ? "overdue" : status === "due_soon" || status === "due_today" ? "soon" : status === "complete" ? "complete" : status === "unscheduled" ? "unscheduled" : "ontime";
   return `<span class="project-due-badge ${tone}">${escapeHtml(label || "No due date")}</span>`;
 }
-async function loadProjects() {
+async function loadProjects({force = false} = {}) {
   const grid = document.getElementById("projectCards");
   if (!grid) return;
-  grid.innerHTML = '<div class="project-loading">Loading project workspaces…</div>';
-  try {
-    const response = await apiFetch(`${API}/projects`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "Could not load projects");
-    projectRecords = data.projects || [];
-    renderProjectCards();
-  } catch (error) {
-    grid.innerHTML = `<div class="project-empty"><h3>Projects could not be loaded</h3><p>${escapeHtml(error.message)}</p><button class="btn btn-ghost" id="retryProjects">Try again</button></div>`;
-  }
+  const fresh = projectRecordsLoaded && Date.now() - projectRecordsFetchedAt < 30000;
+  if (projectRecordsLoaded) renderProjectCards();
+  if (fresh && !force) return;
+  if (projectLoadPromise) return projectLoadPromise;
+  if (!projectRecordsLoaded) grid.innerHTML = '<div class="project-loading">Loading project workspaces…</div>';
+  projectLoadPromise = (async () => {
+    try {
+      const response = await apiFetch(`${API}/projects`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load projects");
+      projectRecords = data.projects || [];
+      projectRecordsLoaded = true;
+      projectRecordsFetchedAt = Date.now();
+      if (currentPage === "projects") renderProjectCards();
+    } catch (error) {
+      if (!projectRecordsLoaded) {
+        grid.innerHTML = `<div class="project-empty"><h3>Projects could not be loaded</h3><p>${escapeHtml(error.message)}</p><button class="btn btn-ghost" id="retryProjects">Try again</button></div>`;
+      } else if (currentPage === "projects") {
+        showToast("Showing saved project data. Refresh when your connection is stable.", true);
+      }
+    }
+  })();
+  try { await projectLoadPromise; }
+  finally { projectLoadPromise = null; }
 }
-async function loadProjectTrends() {
+async function loadProjectTrends({force = false} = {}) {
   const panel = document.getElementById("projectTrendsPanel");
-  if (!panel) return;
-  try {
-    const response = await apiFetch(`${API}/projects/trends`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "Could not load completion trends");
-    const months = data.months || [];
-    const maxCount = Math.max(1,...months.map(item=>Number(item.count||0)));
-    const featured = data.project_of_the_month;
-    panel.innerHTML = `
-      <div class="project-trends-head"><div><span class="eyebrow">DELIVERY PERFORMANCE</span><h2>Project completion trends</h2><p>Track projects formally closed as completed. Only closed projects count toward these figures.</p></div><div class="project-trends-total"><strong>${Number(data.completed_this_month||0)}</strong><span>completed in ${escapeHtml(data.current_month)}</span></div></div>
-      <div class="project-month-feature">${featured ? `
-        <div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH · ${escapeHtml(data.current_month)}</span><h3>${escapeHtml(featured.title)}</h3><p>${escapeHtml(featured.client_name || "Client not specified")} · Completed ${new Date(featured.completed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</p><small>Closed by ${escapeHtml(featured.closed_by || "Workspace user")}</small></div>
-      ` : `<div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH</span><h3>No completed project yet</h3><p>Close a finished project to feature it here and include it in the monthly trends.</p></div>`}</div>
-      <div class="project-trend-chart"><div class="project-trend-chart-head"><b>Monthly completions</b><span>Last 12 months</span></div><div class="project-trend-bars">${months.map(item=>`<div class="project-trend-column" title="${escapeHtml(item.label)}: ${Number(item.count)} completed"><div class="project-trend-bar-track"><i style="height:${Math.max(item.count?8:0,Number(item.count||0)/maxCount*100)}%"></i></div><b>${Number(item.count||0)}</b><small>${escapeHtml(item.label.split(" ")[0])}</small></div>`).join("")}</div></div>
-      <div class="project-trend-history"><b>Completed projects by month</b><div>${months.filter(item=>item.count).slice().reverse().map(item=>`<span><strong>${escapeHtml(item.label)}</strong><small>${item.projects.map(p=>escapeHtml(p.title)).join(" · ")}</small><em>${item.count}</em></span>`).join("") || '<p class="project-muted">No projects have been closed yet.</p>'}</div></div>`;
-  } catch(error) {
-    panel.innerHTML = `<div class="project-empty"><h3>Trends unavailable</h3><p>${escapeHtml(error.message)}</p></div>`;
-  }
+  if (!panel || (projectTrendsLoaded && !force)) return;
+  if (projectTrendsPromise) return projectTrendsPromise;
+  projectTrendsPromise = (async () => {
+    try {
+      const response = await apiFetch(`${API}/projects/trends`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load completion trends");
+      const months = data.months || [];
+      const maxCount = Math.max(1,...months.map(item=>Number(item.count||0)));
+      const featured = data.project_of_the_month;
+      panel.innerHTML = `
+        <div class="project-trends-head"><div><span class="eyebrow">DELIVERY PERFORMANCE</span><h2>Project completion trends</h2><p>Track projects formally closed as completed. Only closed projects count toward these figures.</p></div><div class="project-trends-total"><strong>${Number(data.completed_this_month||0)}</strong><span>completed in ${escapeHtml(data.current_month)}</span></div></div>
+        <div class="project-month-feature">${featured ? `
+          <div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH · ${escapeHtml(data.current_month)}</span><h3>${escapeHtml(featured.title)}</h3><p>${escapeHtml(featured.client_name || "Client not specified")} · Completed ${new Date(featured.completed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}</p><small>Closed by ${escapeHtml(featured.closed_by || "Workspace user")}</small></div>
+        ` : `<div class="project-month-cup"><i class="hgi-stroke hgi-sparkles" aria-hidden="true"></i></div><div class="project-month-copy"><span class="eyebrow">PROJECT OF THE MONTH</span><h3>No completed project yet</h3><p>Close a finished project to feature it here and include it in the monthly trends.</p></div>`}</div>
+        <div class="project-trend-chart"><div class="project-trend-chart-head"><b>Monthly completions</b><span>Last 12 months</span></div><div class="project-trend-bars">${months.map(item=>`<div class="project-trend-column" title="${escapeHtml(item.label)}: ${Number(item.count)} completed"><div class="project-trend-bar-track"><i style="height:${Math.max(item.count?8:0,Number(item.count||0)/maxCount*100)}%"></i></div><b>${Number(item.count||0)}</b><small>${escapeHtml(item.label.split(" ")[0])}</small></div>`).join("")}</div></div>
+        <div class="project-trend-history"><b>Completed projects by month</b><div>${months.filter(item=>item.count).slice().reverse().map(item=>`<span><strong>${escapeHtml(item.label)}</strong><small>${item.projects.map(p=>escapeHtml(p.title)).join(" · ")}</small><em>${item.count}</em></span>`).join("") || '<p class="project-muted">No projects have been closed yet.</p>'}</div></div>`;
+      projectTrendsLoaded = true;
+    } catch(error) {
+      if (!projectTrendsLoaded) panel.innerHTML = `<div class="project-empty"><h3>Trends unavailable</h3><p>${escapeHtml(error.message)}</p></div>`;
+    }
+  })();
+  try { await projectTrendsPromise; }
+  finally { projectTrendsPromise = null; }
 }
 function renderProjectCards() {
   const grid = document.getElementById("projectCards");
@@ -741,35 +802,60 @@ function exportPdf(type) {
   popup.document.open(); popup.document.write(reportHtml); popup.document.close();
 }
 
-async function loadInvoices() {
+function renderInvoiceRegister() {
   const body = document.getElementById("allInvoices");
   if (!body) return;
-  try {
-    const response = await apiFetch(`${API}/invoices`);
-    const raw = await response.text();
-    let data;
-    try { data = raw ? JSON.parse(raw) : {}; }
-    catch { throw new Error(`Invoice register returned an unexpected server response (HTTP ${response.status}). Please refresh and try again.`); }
-    if (!response.ok) throw new Error(data.detail || `Could not load invoices (HTTP ${response.status})`);
-    invoiceRecords = data.invoices || [];
-    const search = document.getElementById("invoiceSearch")?.value || "";
-    const status = document.getElementById("invoiceStatusFilter")?.value || "";
-    const visible = filterRecords(invoiceRecords, search, status, ["invoice_number","order_code","supplier","material","status"]);
-    body.innerHTML = visible.map(invoice => `
-      <tr>
-        <td class="code">${escapeHtml(invoice.invoice_number)}</td>
-        <td>${escapeHtml(invoice.order_code)}</td>
-        <td class="material">${escapeHtml(invoice.supplier)}</td>
-        <td>${escapeHtml(invoice.material)}</td>
-        <td>${formatMoney(invoice.total)}</td>
-        <td>${escapeHtml(invoice.issue_date)}</td>
-        <td>${escapeHtml(invoice.due_date)}</td>
-        <td><span class="pill ${invoice.status === "Paid" ? "green" : "amber"}">${escapeHtml(invoice.status)}</span></td>
-        <td><button type="button" class="action-btn" data-export-invoice="${invoice.id}"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> PDF</button>${invoice.status !== "Paid" ? ` <button type="button" class="action-btn" data-mark-invoice-paid="${invoice.id}">Mark paid</button>` : ""}</td>
-      </tr>`).join("") || '<tr><td colspan="9" class="empty-state">No invoices match this view. Generate one from an approved purchase order.</td></tr>';
-  } catch (error) {
-    body.innerHTML = `<tr><td colspan="9">${escapeHtml(error.message)}</td></tr>`;
-  }
+  const search = document.getElementById("invoiceSearch")?.value || "";
+  const status = document.getElementById("invoiceStatusFilter")?.value || "";
+  const visible = filterRecords(invoiceRecords, search, status, ["invoice_number","order_code","supplier","material","status"]);
+  body.innerHTML = visible.map(invoice => `
+    <tr>
+      <td class="code">${escapeHtml(invoice.invoice_number)}</td>
+      <td>${escapeHtml(invoice.order_code)}</td>
+      <td class="material">${escapeHtml(invoice.supplier)}</td>
+      <td>${escapeHtml(invoice.material)}</td>
+      <td>${formatMoney(invoice.total)}</td>
+      <td>${escapeHtml(invoice.issue_date)}</td>
+      <td>${escapeHtml(invoice.due_date)}</td>
+      <td><span class="pill ${invoice.status === "Paid" ? "green" : "amber"}">${escapeHtml(invoice.status)}</span></td>
+      <td><button type="button" class="action-btn" data-export-invoice="${invoice.id}"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> PDF</button>${invoice.status !== "Paid" ? ` <button type="button" class="action-btn" data-mark-invoice-paid="${invoice.id}">Mark paid</button>` : ""}</td>
+    </tr>`).join("") || '<tr><td colspan="9" class="empty-state">No invoices match this view. Generate one from an approved purchase order.</td></tr>';
+}
+async function loadInvoices({force = false} = {}) {
+  const body = document.getElementById("allInvoices");
+  if (!body) return;
+  const fresh = invoiceRecordsLoaded && Date.now() - invoiceRecordsFetchedAt < 30000;
+  if (invoiceRecordsLoaded) renderInvoiceRegister();
+  if (fresh && !force) return;
+  if (invoiceLoadPromise) return invoiceLoadPromise;
+  if (!invoiceRecordsLoaded) body.innerHTML = '<tr><td colspan="9" class="empty-state">Loading invoices…</td></tr>';
+  invoiceLoadPromise = (async () => {
+    try {
+      const response = await apiFetch(`${API}/invoices`);
+      const raw = await response.text();
+      let data;
+      try { data = raw ? JSON.parse(raw) : {}; }
+      catch { throw new Error(`Invoice register returned an unexpected server response (HTTP ${response.status}). Please refresh and try again.`); }
+      if (!response.ok) throw new Error(data.detail || `Could not load invoices (HTTP ${response.status})`);
+      invoiceRecords = data.invoices || [];
+      invoiceRecordsLoaded = true;
+      invoiceRecordsFetchedAt = Date.now();
+      if (currentPage === "invoices") renderInvoiceRegister();
+    } catch (error) {
+      if (!invoiceRecordsLoaded) body.innerHTML = `<tr><td colspan="9">${escapeHtml(error.message)}</td></tr>`;
+    }
+  })();
+  try { await invoiceLoadPromise; }
+  finally { invoiceLoadPromise = null; }
+}
+function prefetchWorkspaceViews() {
+  const prefetch = () => {
+    void loadProjects();
+    void loadInvoices();
+    void loadProjectTrends();
+  };
+  if ("requestIdleCallback" in window) window.requestIdleCallback(prefetch, {timeout: 1200});
+  else window.setTimeout(prefetch, 350);
 }
 async function createInvoice(orderId) {
   if (!window.confirm("Generate an invoice from this approved purchase order? The invoice will use the approved PO quantities and totals.")) return;
@@ -781,6 +867,7 @@ async function createInvoice(orderId) {
     catch { throw new Error(`Invoice request returned an unexpected server response (HTTP ${response.status}). Check the invoice register before retrying to avoid duplicates.`); }
     if (!response.ok) throw new Error(data.detail || `Could not create invoice (HTTP ${response.status})`);
     showToast("Invoice " + data.invoice_number + " created");
+    invoiceRecordsLoaded = false;
     await fetchDashboard();
     document.querySelector('.nav-item[data-page="invoices"]')?.click();
   } catch (error) { showToast(error.message, true); }
@@ -824,8 +911,11 @@ async function exportInvoice(invoiceId) {
     showToast(error.message, true);
   }
 }
-document.getElementById("invoiceSearch")?.addEventListener("input", loadInvoices);
-document.getElementById("invoiceStatusFilter")?.addEventListener("change", loadInvoices);
+document.getElementById("invoiceSearch")?.addEventListener("input", () => {
+  window.clearTimeout(invoiceSearchTimer);
+  invoiceSearchTimer = window.setTimeout(renderInvoiceRegister, 100);
+});
+document.getElementById("invoiceStatusFilter")?.addEventListener("change", renderInvoiceRegister);
 document.addEventListener("click", async event => {
   const create = event.target.closest("[data-create-invoice]");
   if (create) return createInvoice(create.dataset.createInvoice);
@@ -840,7 +930,7 @@ document.addEventListener("click", async event => {
       const response = await apiFetch(`${API}/invoices/${encodeURIComponent(paid.dataset.markInvoicePaid)}/paid`, {method:"POST"});
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not update invoice");
-      showToast("Invoice marked as paid"); await fetchDashboard(); await loadInvoices();
+      showToast("Invoice marked as paid"); invoiceRecordsLoaded = false; await fetchDashboard(); await loadInvoices({force:true});
     } catch (error) { showToast(error.message, true); }
   }
 });
@@ -1070,7 +1160,23 @@ document.getElementById("requestDetailContent")?.addEventListener("click", async
     return;
   }
   if (!event.target.closest("[data-open-quotes]")) return;
+  const availableQuotes = (rfqData.quotes || []).filter(quote => quote && quote.quote_id);
+  if (availableQuotes.length === 0) {
+    showToast("No quotations have been received for this purchase request yet.", true);
+    return;
+  }
   document.getElementById("requestDetailModal")?.classList.remove("open");
+  if (availableQuotes.length === 1) {
+    window.openQuote(availableQuotes[0].quote_id);
+    return;
+  }
+  // Keep the quotation register focused on this request instead of making
+  // the buyer search through quotations belonging to unrelated requests.
+  const quoteSearch = document.getElementById("quoteSearch");
+  if (quoteSearch) {
+    quoteSearch.value = r.code || "";
+    quoteSearch.dispatchEvent(new Event("input", {bubbles:true}));
+  }
   document.querySelector('.nav-item[data-page="quotes"]')?.click();
 });
 document.getElementById("allRequests")?.addEventListener("click", async event => {
@@ -1102,10 +1208,19 @@ document.getElementById("allRequests")?.addEventListener("click", async event =>
 function renderDashboard() {
   const { metrics, requests, suppliers, orders, recent_quotes } = dashboardData;
   // Metrics
-  document.getElementById("mRequests").textContent = metrics.open_requests;
-  document.getElementById("mSuppliers").textContent = metrics.suppliers;
-  document.getElementById("mApprovals").textContent = metrics.pending_approvals;
-  document.getElementById("mSpend").textContent = formatMoney(metrics.approved_spend);
+  if (currentPage === "overview") {
+  const updateMetric = (id, value) => {
+    const node = document.getElementById(id);
+    const nextValue = String(value);
+    if (node.textContent !== nextValue) {
+      node.textContent = nextValue;
+      if (!window.matchMedia("(max-width: 800px), (prefers-reduced-motion: reduce)").matches) node.classList.add("metric-value-pop");
+    }
+  };
+  updateMetric("mRequests", metrics.open_requests);
+  updateMetric("mSuppliers", metrics.suppliers);
+  updateMetric("mApprovals", metrics.pending_approvals);
+  updateMetric("mSpend", formatMoney(metrics.approved_spend));
   document.getElementById("requestCount").textContent = metrics.open_requests;
   document.getElementById("approvalCount").textContent = metrics.pending_approvals;
   // Recent Requests
@@ -1120,8 +1235,12 @@ function renderDashboard() {
       <td><span class="pill ${r.status === 'Open' ? 'blue' : 'green'}">${r.status}</span></td>
     </tr>
   `).join("");
+  }
   // All Requests
-  const visibleRequests = filterRecords(requests, document.getElementById("requestSearch")?.value, document.getElementById("requestStatusFilter")?.value, ["code","material","category","site","status"]);
+  if (currentPage === "requests") {
+  const filteredRequests = filterRecords(requests, document.getElementById("requestSearch")?.value, document.getElementById("requestStatusFilter")?.value, ["code","material","category","site","status"]);
+  const requestPage = paginateRegister("requests", filteredRequests);
+  const visibleRequests = requestPage.items;
   document.getElementById("allRequests").innerHTML = visibleRequests.map(r => `
     <tr class="request-record-row" data-open-request="${escapeHtml(r.id)}" tabindex="0" aria-label="Open purchase request ${escapeHtml(r.code)} details" title="Select to view request details">
       <td class="code">${escapeHtml(r.code)}</td>
@@ -1135,8 +1254,10 @@ function renderDashboard() {
       <td>${(() => { const q=(dashboardData.rfqStatus||{})[String(r.id)]||{}; const n=Number(q.quote_count||0), sent=Number(q.sent_count||0), failed=Number(q.failed_count||0); return n>0 ? '<span class="pill green">'+n+' quotation'+(n===1?'':'s')+' received</span>' : sent>0 ? '<span class="pill blue">RFQ sent · '+sent+'</span>' : failed>0 ? '<span class="pill red">RFQ email failed</span>' : '<span class="pill gray">No quotation yet</span>'; })()}</td>
       <td class="request-row-actions"><button type="button" class="action-btn" data-dispatch-rfq="${r.id}">Invite suppliers</button>${Number(((dashboardData.rfqStatus||{})[String(r.id)]||{}).failed_count||0)>0 ? `<button type="button" class="action-btn" data-retry-rfq="${r.id}">Retry failed RFQs</button>` : ""}<button type="button" class="action-btn reject" data-delete-request="${r.id}" data-request-code="${escapeHtml(r.code)}">Delete</button></td>
     </tr>
-  `).join("");
+  `).join("") + registerMoreRow("requests", requestPage.remaining, 10);
+  }
   // Suppliers
+  if (currentPage === "overview") {
   document.getElementById("topSuppliers").innerHTML = suppliers.slice(0, 4).map(s => `
     <div class="supplier-row" data-open-supplier="${escapeHtml(s.id)}" tabindex="0" role="button" aria-label="View performance details for ${escapeHtml(s.name)}" title="Select to view supplier performance">
       <div class="supplier-logo">${escapeHtml(s.name.substring(0,2).toUpperCase())}</div>
@@ -1147,9 +1268,13 @@ function renderDashboard() {
       <div class="rating">${Number(s.rating || 0) > 0 ? "★ " + Number(s.rating).toFixed(1) : "Not rated"}</div>
     </div>
   `).join("");
+  }
+  if (currentPage === "suppliers") {
   const selectedSupplierCategory = document.getElementById("supplierCategoryFilter")?.value || "";
-  const visibleSuppliers = filterRecords(suppliers, document.getElementById("supplierSearch")?.value, document.getElementById("supplierStatusFilter")?.value, ["name","city","contact","email","phone","services","status"])
+  const filteredSuppliers = filterRecords(suppliers, document.getElementById("supplierSearch")?.value, document.getElementById("supplierStatusFilter")?.value, ["name","city","contact","email","phone","services","status"])
     .filter(s => supplierMatchesCategory(s, selectedSupplierCategory));
+  const supplierPage = paginateRegister("suppliers", filteredSuppliers);
+  const visibleSuppliers = supplierPage.items;
   document.getElementById("supplierCards").innerHTML = visibleSuppliers.map(s => `
     <div class="supplier-card">
       <div class="supplier-card-top">
@@ -1167,8 +1292,10 @@ function renderDashboard() {
       </div>
       <div class="supplier-card-actions"><button type="button" class="action-btn edit-seller-btn" data-edit-seller="${s.id}" aria-label="Edit ${escapeHtml(s.name)}" title="Edit seller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>Edit details</span></button><button type="button" class="action-btn reject" data-delete-seller="${s.id}" aria-label="Delete ${escapeHtml(s.name)}"><span>Delete seller</span></button></div>
     </div>
-  `).join("");
+  `).join("") + registerMoreCards("suppliers", supplierPage.remaining);
+  }
   // Recent Quotes
+  if (currentPage === "overview") {
   document.getElementById("recentQuotes").innerHTML = recent_quotes.slice(0, 5).map(q => `
     <div class="quote-item" role="button" tabindex="0" data-open-quote="${q.id}">
       <div>
@@ -1178,8 +1305,12 @@ function renderDashboard() {
       <div class="quote-price">${formatMoney(q.unit_price)}</div>
     </div>
   `).join("");
+  }
   // All Quotes Table
-  const visibleQuotes = filterRecords(quoteRecords, document.getElementById("quoteSearch")?.value, "", ["supplier","request_code","material","category","note"]);
+  if (currentPage === "quotes") {
+  const filteredQuotes = filterRecords(quoteRecords, document.getElementById("quoteSearch")?.value, "", ["supplier","request_code","material","category","note"]);
+  const quotePage = paginateRegister("quotes", filteredQuotes);
+  const visibleQuotes = quotePage.items;
   document.getElementById("allQuotes").innerHTML = visibleQuotes.map(q => `
     <tr class="quote-record-row" data-open-quote="${escapeHtml(q.id)}" tabindex="0" aria-label="Open quotation details for ${escapeHtml(q.supplier)} · ${escapeHtml(q.request_code)}" title="Select to view full quotation details">
       <td class="material">${q.supplier}</td>
@@ -1192,9 +1323,13 @@ function renderDashboard() {
       <td class="quote-actions">
         ${q.has_purchase_order ? '<span class="pill gray">PO linked · locked</span>' : `<button type="button" class="icon-action" data-edit-quote="${q.id}" aria-label="Edit quotation ${q.id}" title="Edit quotation"><i class="hgi-stroke hgi-edit-01" aria-hidden="true"></i></button><button type="button" class="action-btn reject" data-delete-quote="${q.id}">Delete</button>`}</td>
     </tr>
-  `).join("");
+  `).join("") + registerMoreRow("quotes", quotePage.remaining, 8);
+  }
   // Orders Table
-  const visibleOrders = filterRecords(orders, document.getElementById("orderSearch")?.value, document.getElementById("orderStatusFilter")?.value, ["code","supplier","material","status"]);
+  if (currentPage === "orders") {
+  const filteredOrders = filterRecords(orders, document.getElementById("orderSearch")?.value, document.getElementById("orderStatusFilter")?.value, ["code","supplier","material","status"]);
+  const orderPage = paginateRegister("orders", filteredOrders);
+  const visibleOrders = orderPage.items;
   document.getElementById("allOrders").innerHTML = visibleOrders.map(o => `
     <tr>
       <td class="code">${o.code}</td>
@@ -1213,16 +1348,29 @@ function renderDashboard() {
         ` : ''}
       </td>
     </tr>
-  `).join("");
-  // Populate analysis dropdown
+  `).join("") + registerMoreRow("orders", orderPage.remaining, 7);
+  }
+  // Populate analysis dropdown only when the overview is visible.
+  if (currentPage === "overview") {
   const analysisSelect = document.getElementById("analysisRequest");
   if (analysisSelect.options.length === 0) {
     analysisSelect.innerHTML = requests.filter(r => r.status === "Open").map(r =>
       `<option value="${r.id}">${r.code} - ${r.material}</option>`
     ).join("");
   }
+  }
+
 }
 document.addEventListener("click", async event => {
+  const moreRecords = event.target.closest("[data-register-more]");
+  if (moreRecords) {
+    const type = moreRecords.dataset.registerMore;
+    if (Object.prototype.hasOwnProperty.call(registerPageState, type)) {
+      registerPageState[type] += 1;
+      renderDashboard();
+    }
+    return;
+  }
   const supplierPerformanceRow = event.target.closest("[data-open-supplier]");
   if (supplierPerformanceRow && !event.target.closest("button,a,input,select,textarea")) {
     openSupplierPerformanceDetails(supplierPerformanceRow.dataset.openSupplier);
@@ -1961,11 +2109,30 @@ document.getElementById("quoteForm").addEventListener("submit", async (e) => {
     await fetchDashboard();
   } else showToast(result.detail || "Could not save quotation", true);
 });
-// Register search/filter controls and PDF exports.
+// Search typing is debounced; select changes render immediately. Reset the
+// progressive window so a new filter always starts at its first result page.
+const registerControlTypes = {
+  requestSearch: "requests", requestStatusFilter: "requests",
+  supplierSearch: "suppliers", supplierStatusFilter: "suppliers", supplierCategoryFilter: "suppliers",
+  quoteSearch: "quotes", orderSearch: "orders", orderStatusFilter: "orders"
+};
 ["requestSearch","requestStatusFilter","supplierSearch","supplierStatusFilter","supplierCategoryFilter","quoteSearch","orderSearch","orderStatusFilter"].forEach(id => {
   const control = document.getElementById(id);
-  if (control) control.addEventListener("input", renderDashboard);
-  if (control && control.tagName === "SELECT") control.addEventListener("change", renderDashboard);
+  if (!control) return;
+  const type = registerControlTypes[id];
+  const renderFiltered = () => {
+    if (type) registerPageState[type] = 1;
+    renderDashboard();
+  };
+  if (control.tagName === "SELECT") {
+    control.addEventListener("change", renderFiltered);
+  } else {
+    control.addEventListener("input", () => {
+      if (type) registerPageState[type] = 1;
+      window.clearTimeout(registerSearchTimer);
+      registerSearchTimer = window.setTimeout(renderDashboard, 120);
+    });
+  }
 });
 document.querySelectorAll("[data-export]").forEach(button => button.addEventListener("click", () => exportPdf(button.dataset.export)));
 
@@ -2157,10 +2324,18 @@ document.getElementById("refreshDatabaseBackups")?.addEventListener("click", loa
 // --- Utilities ---
 function showToast(msg, isError = false) {
   const toast = document.getElementById("toast");
+  if (!toast) return;
+  if (toast._hideTimer) clearTimeout(toast._hideTimer);
   toast.textContent = msg;
   toast.style.background = isError ? "#c64c55" : "#15243a";
+  toast.dataset.state = isError ? "error" : "success";
+  toast.classList.remove("show");
+  void toast.offsetWidth;
   toast.classList.add("show");
-  setTimeout(() => toast.classList.remove("show"), 3000);
+  toast._hideTimer = setTimeout(() => {
+    toast.classList.remove("show");
+    toast._hideTimer = null;
+  }, 3000);
 }
 // --- Accessible dialogs: roles, focus trap, scroll lock ---
 (() => {
