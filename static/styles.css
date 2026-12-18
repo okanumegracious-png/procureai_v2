@@ -988,3 +988,23 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
   text-decoration:underline;
 }
 
+
+
+/* Compact, icon-only workspace utilities; accessible names remain available to assistive tech. */
+.top-actions .utility-icon-btn{
+  display:inline-grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  padding:0;
+  border:1px solid var(--line,#dce3e9);
+  border-radius:7px;
+  background:var(--surface,#fff);
+  color:var(--text,#344256);
+  cursor:pointer;
+}
+.top-actions .utility-icon-btn .hgi-stroke{font-size:19px}
+.top-actions .utility-icon-btn:hover{border-color:#15966c;color:#12845f}
+.top-actions .utility-icon-btn:focus-visible{outline:3px solid #15966c55;outline-offset:2px}
+.top-actions .btn-install[hidden]{display:none!important}
+@media(max-width:520px){.top-actions .utility-icon-btn{width:34px;height:34px}}
