@@ -1,11 +1,11 @@
-const CACHE_NAME = "procureai-shell-v30-navigation-logo-stability";
+const CACHE_NAME = "procureai-shell-v31-login-logo-fix";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css?v=20261218-legal-buttons",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
-  "/static/theme.js?v=20261218-navigation-logo-stability",
+  "/static/theme.js?v=20261218-login-logo-fix",
   "/static/legal.css?v=20261218-legal-buttons",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
