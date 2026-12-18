@@ -1,4 +1,4 @@
-const CACHE_NAME = "procureai-shell-v27-surface-aware-logos";
+const CACHE_NAME = "procureai-shell-v28-surface-aware-logos";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
