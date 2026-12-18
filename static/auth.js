@@ -194,5 +194,37 @@
     }
     try { await loadWorkspace(); }
     catch (error) { showLogin("Unable to verify your session. Check your connection and try again."); }
-  })();
+  
+  const legalLinkStyle = document.createElement("style");
+  legalLinkStyle.textContent = `
+    .procureai-legal-links{display:flex;gap:16px;align-items:center;font-size:11px}
+    .procureai-legal-links a{color:#718096;text-decoration:underline;text-underline-offset:3px}
+    .procureai-legal-links a:hover{color:#12845f}
+    .login-legal-links{justify-content:center;margin:16px auto 0}
+    .onboarding-legal-links{margin-left:auto}
+    .workspace-legal-links{padding:12px 4px 0;border-top:1px solid #2a3a50}
+    .workspace-legal-links a{color:#aebbd0}
+    @media(max-width:600px){.onboarding-legal-links{width:100%;margin:8px 0 0}}
+  `;
+  document.head.appendChild(legalLinkStyle);
+  // Public legal links remain available before sign-in and inside authenticated workspaces.
+  const addLegalLinks = (host, className) => {
+    if (!host || host.querySelector(".procureai-legal-links")) return;
+    const nav = document.createElement("nav");
+    nav.className = "procureai-legal-links " + className;
+    nav.setAttribute("aria-label", "Legal information");
+    const terms = document.createElement("a");
+    terms.href = "/static/terms.html";
+    terms.textContent = "Terms of Service";
+    const privacy = document.createElement("a");
+    privacy.href = "/static/privacy.html";
+    privacy.textContent = "Privacy Policy";
+    nav.append(terms, privacy);
+    host.appendChild(nav);
+  };
+  addLegalLinks(document.getElementById("loginScreen"), "login-legal-links");
+  addLegalLinks(document.querySelector(".onboarding-footer"), "onboarding-legal-links");
+  addLegalLinks(document.querySelector(".sidebar-bottom"), "workspace-legal-links");
+
+})();
 })();
