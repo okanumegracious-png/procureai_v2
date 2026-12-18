@@ -1,18 +1,19 @@
-const CACHE_NAME = "procureai-shell-v23";
+const CACHE_NAME = "procureai-shell-v24-logo-theme";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css?v=20261214-mobile-latency",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
-  "/static/theme.js?v=20261216-dark-mode",
+  "/static/theme.js?v=20261218-logo-theme",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
   "/static/auth.js?v=20261214-mobile-latency",
   "/static/first-procurement.js?v=20261218-onboarding",
   "/static/first-procurement.css?v=20261218-onboarding",
   "/static/job-completion.js",
-  "/static/procureai-logo-transparent.png",
+  "/static/procureai-logo-light.png",
+  "/static/procureai-logo-dark.png",
 ];
 
 self.addEventListener("install", event => {
