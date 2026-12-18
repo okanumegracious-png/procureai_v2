@@ -1,8 +1,8 @@
-const CACHE_NAME = "procureai-shell-v32-unslop-refinement";
+const CACHE_NAME = "procureai-shell-v33-icon-only-utilities";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/styles.css?v=20261218-legal-buttons",
+  "/static/styles.css?v=20261218-icon-only-utilities",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
   "/static/theme.js?v=20261218-login-logo-fix",
