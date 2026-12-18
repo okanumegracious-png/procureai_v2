@@ -966,3 +966,25 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 .onboarding-brand.onboarding-mark-only img{width:96px;height:96px}
 .sidebar .brand{padding:0 10px 24px;justify-content:flex-start}
 @media(max-width:700px){.login-brand img{width:92px;height:92px}.sidebar .brand img{width:88px;height:88px}}
+
+/* Keep legal navigation as plain text, without a separate footer panel or boxed link. */
+.app-creator-footer{
+  background:transparent !important;
+  border-top:0 !important;
+  box-shadow:none !important;
+  padding:8px 12px !important;
+}
+.footer-legal-links a{
+  min-height:0 !important;
+  padding:2px 0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.footer-legal-links a:hover{
+  background:transparent !important;
+  border-color:transparent !important;
+  text-decoration:underline;
+}
+
