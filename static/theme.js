@@ -31,6 +31,15 @@
     var forced = element.getAttribute("data-logo-surface");
     if (forced === "dark") return true;
     if (forced === "light") return false;
+
+    // The login card is a known theme-controlled surface. Use the active
+    // theme directly instead of inferring its colour from computed styles.
+    // This keeps the logo in sync even while the card is animating between
+    // light and dark backgrounds.
+    if (element.closest && element.closest(".login-card")) {
+      return root.getAttribute("data-theme") === "dark";
+    }
+
     var node = element.parentElement;
     while (node && node !== document.documentElement) {
       var style = window.getComputedStyle(node);
