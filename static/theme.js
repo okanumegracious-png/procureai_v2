@@ -37,7 +37,7 @@
 
     var logos = document.querySelectorAll("img[data-logo-light][data-logo-dark]");
     function colorIsDark(color) {
-      var match = color && color.match(/rgba?\\((\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\)/i);
+      var match = color && color.match(/rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\)/i);
       if (!match || (match[4] !== undefined && Number(match[4]) === 0)) return null;
       var channels = [Number(match[1]), Number(match[2]), Number(match[3])].map(function (value) {
         value /= 255;
@@ -49,7 +49,7 @@
       var node = element.parentElement;
       while (node && node !== document.documentElement) {
         var style = window.getComputedStyle(node);
-        var imageColors = (style.backgroundImage || "").match(/rgba?\\([^)]*\\)/gi);
+        var imageColors = (style.backgroundImage || "").match(/rgba?\([^)]*\)/gi);
         if (imageColors && imageColors.length) {
           var darkVotes = 0;
           var knownVotes = 0;
