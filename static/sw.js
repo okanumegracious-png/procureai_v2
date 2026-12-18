@@ -1,4 +1,4 @@
-const CACHE_NAME = "procureai-shell-v24-logo-theme";
+const CACHE_NAME = "procureai-shell-v25-sidebar-legal";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
