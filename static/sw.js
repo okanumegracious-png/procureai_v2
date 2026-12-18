@@ -1,11 +1,11 @@
-const CACHE_NAME = "procureai-shell-v26-legal-hub";
+const CACHE_NAME = "procureai-shell-v27-surface-aware-logos";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css?v=20261214-mobile-latency",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
-  "/static/theme.js?v=20261218-logo-theme",
+  "/static/theme.js?v=20261218-surface-aware-logos",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
   "/static/auth.js?v=20261214-mobile-latency",
