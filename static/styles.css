@@ -958,3 +958,11 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 .footer-legal-links a:hover{color:var(--text,#243247)}
 .app-creator-footer .footer-legal-links{margin:0}
 @media(max-width:520px){.footer-legal-links{gap:14px}}
+
+
+/* Approved ProcureAI brand artwork */
+.login-brand{justify-content:flex-start}
+.login-brand img,.onboarding-brand img,.sidebar .brand img{display:block;width:104px;height:104px;max-width:100%;object-fit:contain;flex:0 0 auto}
+.onboarding-brand.onboarding-mark-only img{width:96px;height:96px}
+.sidebar .brand{padding:0 10px 24px;justify-content:flex-start}
+@media(max-width:700px){.login-brand img{width:92px;height:92px}.sidebar .brand img{width:88px;height:88px}}
