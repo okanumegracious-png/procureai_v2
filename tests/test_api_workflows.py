@@ -92,7 +92,7 @@ def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authen
         "quantity": 100,
         "unit": "kg",
         "site": "Oyigbo, Rivers State",
-        "required_by": "2026-12-20",
+        "required_by": (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat(),
         "priority": "Normal",
     })
     assert request_response.status_code == 201, request_response.text
