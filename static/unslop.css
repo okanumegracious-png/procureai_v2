@@ -1,0 +1,150 @@
+/* ProcureAI Unslop refinement
+   Product world: procurement registers, BOQs and signed-off decisions.
+   No decorative gradients, floating-card shadows or ornamental motion.
+*/
+:root {
+  --pa-ledger-paper: #f4f5f1;
+  --pa-ledger-ink: #17263a;
+  --pa-ledger-line: #dce3dc;
+  --pa-ledger-green: #12845f;
+  --pa-ledger-green-soft: #e7f1eb;
+  --pa-radius-card: 12px;
+  --pa-radius-control: 6px;
+  --pa-space: 8px;
+}
+html, body { background: var(--pa-ledger-paper); }
+body { color: var(--pa-ledger-ink); }
+.main { background: var(--pa-ledger-paper); }
+.topbar { box-shadow: none; }
+.page { padding-top: 28px; }
+.page-heading { margin-bottom: 22px; }
+.page-heading h1 { letter-spacing: -.55px; }
+.metric, .panel, .supplier-card {
+  border-radius: var(--pa-radius-card);
+  border-color: var(--pa-ledger-line);
+  box-shadow: none;
+}
+.metric { padding: 16px 18px; }
+.metric-icon {
+  width: auto; height: auto; min-width: 0;
+  border-radius: 0; background: transparent !important;
+  font-size: 14px;
+}
+.metric strong { letter-spacing: -.45px; }
+.metric small { line-height: 1.45; }
+.panel { padding: 18px; }
+.panel-heading { margin-bottom: 12px; }
+.panel-heading p { line-height: 1.5; }
+.insight-panel {
+  background: var(--pa-ledger-green-soft);
+  border-color: #d5e5da;
+  box-shadow: none;
+}
+.insight-mark { background: transparent; color: var(--pa-ledger-green); }
+.pill { border-radius: 4px; }
+.btn, .icon-btn, .search, .filter-select, .login-card input {
+  border-radius: var(--pa-radius-control);
+}
+.btn-primary { box-shadow: none; }
+.btn-primary:hover { transform: none; }
+.metric:hover, .panel:hover, .supplier-card:hover, .workspace-choice:hover {
+  box-shadow: none;
+}
+.nav-item { border-radius: 5px; }
+.rule-card { border-radius: 6px; }
+
+/* Sign-in: a working procurement ledger, not a generic startup splash. */
+.login-screen {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  align-content: center;
+  gap: 14px;
+  padding: 36px 20px;
+  background-color: #e9eee8;
+  background-image:
+    linear-gradient(90deg, transparent 0 56px, rgba(18,132,95,.12) 56px 57px, transparent 57px),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(23,38,58,.055) 31px 32px);
+}
+.login-screen::before {
+  content: "PROCUREMENT REGISTER  /  CONTROLLED WORKSPACE";
+  position: absolute;
+  z-index: -1;
+  top: 26px;
+  left: max(22px, calc((100vw - 1120px) / 2));
+  color: #617466;
+  font: 700 10px/1.4 'DM Sans', sans-serif;
+  letter-spacing: 1.35px;
+}
+.login-card {
+  width: min(100%, 410px);
+  gap: 14px;
+  padding: 30px;
+  border: 1px solid #d6dfd7;
+  border-radius: 12px;
+  background: #fbfcf9;
+  box-shadow: 0 12px 30px rgba(25, 57, 43, .09);
+}
+.login-brand { margin-bottom: 2px; }
+.login-brand img { width: 76px; height: 76px; object-fit: contain; }
+.login-card h1 { font: 700 26px/1.2 Manrope, sans-serif; letter-spacing: -.6px; }
+.login-card h2 { font: 700 19px/1.25 Manrope, sans-serif; letter-spacing: -.3px; }
+.login-card p { line-height: 1.55; }
+.login-card label { gap: 6px; }
+.login-card input { padding: 12px 13px; border-color: #cbd6cd; }
+.login-card input:focus { outline: 3px solid rgba(18,132,95,.2); outline-offset: 1px; border-color: #12845f; }
+.login-card .login-submit { min-height: 44px; }
+.login-magic-card {
+  padding: 22px 30px;
+  gap: 10px;
+  background: rgba(251,252,249,.78);
+  box-shadow: none;
+}
+.login-magic-card h2 { font-size: 16px; }
+.login-magic-card .login-submit { min-height: 40px; }
+.login-switch { color: #526558; }
+.login-switch button, .login-back { color: #08714f; }
+.login-theme-toggle { border-radius: 6px; }
+
+/* The mark is the identity. Motion only confirms a deliberate press. */
+.btn:active, .icon-btn:active, .nav-item:active {
+  transform: translateY(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+@media (max-width: 600px) {
+  .login-screen { padding: 58px 16px 24px; }
+  .login-screen::before { top: 18px; left: 18px; font-size: 9px; }
+  .login-card { padding: 24px 20px; }
+  .login-magic-card { padding: 19px 20px; }
+  .page { padding-left: 16px; padding-right: 16px; }
+}
+html[data-theme="dark"] {
+  --pa-ledger-paper: #0e1925;
+  --pa-ledger-ink: #e3e9ef;
+  --pa-ledger-line: #263748;
+  --pa-ledger-green-soft: #142a23;
+}
+html[data-theme="dark"] .login-screen {
+  background-color: #0d1824;
+  background-image:
+    linear-gradient(90deg, transparent 0 56px, rgba(79,201,156,.13) 56px 57px, transparent 57px),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(206,222,235,.045) 31px 32px);
+}
+html[data-theme="dark"] .login-screen::before { color: #8eaa9c; }
+html[data-theme="dark"] .login-card {
+  background: #152333;
+  border-color: #2b4050;
+  box-shadow: 0 12px 30px rgba(0,0,0,.2);
+}
+html[data-theme="dark"] .login-magic-card { background: #122131; box-shadow: none; }
+html[data-theme="dark"] .login-card h1,
+html[data-theme="dark"] .login-card h2 { color: #e7edf3; }
+html[data-theme="dark"] .login-card p,
+html[data-theme="dark"] .login-card label { color: #aab9c7; }
+html[data-theme="dark"] .login-card input {
+  color: #e7edf3; background: #0f1c29; border-color: #34495a;
+}
+html[data-theme="dark"] .login-switch { color: #aab9c7; }
+html[data-theme="dark"] .insight-panel { background: #142a23; border-color: #294b3d; }
