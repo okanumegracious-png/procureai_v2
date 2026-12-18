@@ -1,4 +1,4 @@
-/* ProcureAI theme controller: system-aware dark mode with a manual override. */
+/* ProcureAI theme controller: logo contrast follows its rendered surface, not the selected theme. */
 (function () {
   "use strict";
 
@@ -36,9 +36,38 @@
     }
 
     var logos = document.querySelectorAll("img[data-logo-light][data-logo-dark]");
+    function colorIsDark(color) {
+      var match = color && color.match(/rgba?\\((\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\)/i);
+      if (!match || (match[4] !== undefined && Number(match[4]) === 0)) return null;
+      var channels = [Number(match[1]), Number(match[2]), Number(match[3])].map(function (value) {
+        value /= 255;
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+      });
+      return (0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]) < 0.22;
+    }
+    function darkSurfaceFor(element) {
+      var node = element.parentElement;
+      while (node && node !== document.documentElement) {
+        var style = window.getComputedStyle(node);
+        var imageColors = (style.backgroundImage || "").match(/rgba?\\([^)]*\\)/gi);
+        if (imageColors && imageColors.length) {
+          var darkVotes = 0;
+          var knownVotes = 0;
+          for (var colorIndex = 0; colorIndex < imageColors.length; colorIndex += 1) {
+            var imageDark = colorIsDark(imageColors[colorIndex]);
+            if (imageDark !== null) { knownVotes += 1; if (imageDark) darkVotes += 1; }
+          }
+          if (knownVotes) return darkVotes / knownVotes >= 0.5;
+        }
+        var backgroundDark = colorIsDark(style.backgroundColor);
+        if (backgroundDark !== null) return backgroundDark;
+        node = node.parentElement;
+      }
+      return colorIsDark(window.getComputedStyle(document.body).backgroundColor) === true;
+    }
     for (var logoIndex = 0; logoIndex < logos.length; logoIndex += 1) {
       var logo = logos[logoIndex];
-      var nextLogo = dark ? logo.getAttribute("data-logo-dark") : logo.getAttribute("data-logo-light");
+      var nextLogo = darkSurfaceFor(logo) ? logo.getAttribute("data-logo-dark") : logo.getAttribute("data-logo-light");
       if (nextLogo && logo.getAttribute("src") !== nextLogo) logo.setAttribute("src", nextLogo);
     }
 
