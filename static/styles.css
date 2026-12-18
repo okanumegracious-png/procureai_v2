@@ -953,9 +953,9 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 
 
 /* Footer legal navigation */
-.footer-legal-links{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:18px;margin-top:10px;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
-.footer-legal-links a{color:inherit;text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
-.footer-legal-links a:hover{color:var(--text,#243247)}
+.footer-legal-links{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:12px;font-weight:700;letter-spacing:0;text-transform:none}
+.footer-legal-links a{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border:1px solid var(--line,#cbd5e1);border-radius:8px;background:var(--surface,#fff);color:var(--text,#243247);text-decoration:none;transition:background .18s ease,border-color .18s ease,color .18s ease}
+.footer-legal-links a:hover{background:var(--surface-hover,#eef7f3);border-color:var(--accent,#12845f);color:var(--accent,#087b59)}
 .app-creator-footer .footer-legal-links{margin:0}
 @media(max-width:520px){.footer-legal-links{gap:14px}}
 
