@@ -1,4 +1,4 @@
-const CACHE_NAME = "procureai-shell-v31-login-logo-fix";
+const CACHE_NAME = "procureai-shell-v32-unslop-refinement";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "/static/auth.js?v=20261218-legal-buttons",
   "/static/first-procurement.js?v=20261218-onboarding",
   "/static/first-procurement.css?v=20261218-onboarding",
+  "/static/unslop.css?v=20261218-unslop",
   "/static/job-completion.js",
   "/static/procureai-logo-light.png",
   "/static/procureai-logo-dark.png",
