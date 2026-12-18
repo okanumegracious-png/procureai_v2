@@ -950,3 +950,11 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 .register-load-more td { text-align: center; padding: 16px; }
 .register-load-more .btn { min-height: 42px; white-space: nowrap; }
 .register-load-more-cards { grid-column: 1 / -1; display: flex; justify-content: center; padding: 12px 0 4px; }
+
+
+/* Footer legal navigation */
+.footer-legal-links{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:18px;margin-top:10px;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
+.footer-legal-links a{color:inherit;text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
+.footer-legal-links a:hover{color:var(--text,#243247)}
+.app-creator-footer .footer-legal-links{margin:0}
+@media(max-width:520px){.footer-legal-links{gap:14px}}
