@@ -1,4 +1,4 @@
-const CACHE_NAME = "procureai-shell-v21";
+const CACHE_NAME = "procureai-shell-v22";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -12,7 +12,7 @@ const APP_SHELL = [
   "/static/first-procurement.js?v=20261218-onboarding",
   "/static/first-procurement.css?v=20261218-onboarding",
   "/static/job-completion.js",
-  "/static/1797597733807.jpg",
+  "/static/procureai-logo.jpg",
 ];
 
 self.addEventListener("install", event => {
