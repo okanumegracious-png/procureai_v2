@@ -183,6 +183,23 @@
         <div><div class="eyebrow"><span id="today"></span></div><h1>Operations overview</h1><p class="subheading">A live view of your organisation’s projects, procurement and operational decisions.</p></div>
         <button class="btn btn-primary" data-modal="requestModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> New purchase request</button>
       </div>
+      <section class="first-procurement" id="firstProcurement" aria-labelledby="firstProcurementTitle" hidden>
+  <div class="first-procurement-head">
+    <div><span class="eyebrow">YOUR FIRST PROCUREMENT</span><h2 id="firstProcurementTitle">A clear first step. A stronger procurement process.</h2><p>Complete the essentials at your pace. Your progress follows the real records in this workspace.</p></div>
+    <button type="button" class="first-procurement-dismiss" id="dismissFirstProcurement" aria-label="Dismiss getting started guide">Dismiss</button>
+  </div>
+  <div class="first-procurement-progress"><span id="firstProcurementProgressFill"></span></div>
+  <div class="first-procurement-meta"><span id="firstProcurementProgressText">0 of 5 milestones complete</span><span id="firstProcurementNextLabel">Start with a project</span></div>
+  <ol class="first-procurement-steps" id="firstProcurementSteps">
+    <li data-onboarding-step="project"><span class="first-procurement-number">01</span><div><strong>Create a project</strong><small>Give the work a name, location and budget.</small></div><button type="button" class="btn btn-primary" data-onboarding-action="project">Create project</button></li>
+    <li data-onboarding-step="request"><span class="first-procurement-number">02</span><div><strong>Record the requirement</strong><small>Capture the item, quantity and delivery need.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="request">Add requirement</button></li>
+    <li data-onboarding-step="supplier"><span class="first-procurement-number">03</span><div><strong>Build your supplier options</strong><small>Add suppliers before requesting offers.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="supplier">Add supplier</button></li>
+    <li data-onboarding-step="quote"><span class="first-procurement-number">04</span><div><strong>Collect a quotation</strong><small>Bring supplier offers into one working record.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="quote">View quotations</button></li>
+    <li data-onboarding-step="order"><span class="first-procurement-number">05</span><div><strong>Review the purchase order</strong><small>Keep the decision and approval traceable.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="order">View orders</button></li>
+  </ol>
+  <p class="first-procurement-footnote">No sample records are created. Each milestone is recognised only when your workspace contains the corresponding record.</p>
+</section>
+
       <div class="metric-grid">
         <button type="button" class="metric metric-action" data-metric-page="requests" data-metric-filter="Open" aria-label="View open purchase requests"><span class="metric-top"><span>Open requests</span><span class="metric-icon blue"><i class="hgi-stroke hgi-file-text" aria-hidden="true"></i></span></span><strong id="mRequests">—</strong><small><span class="positive">●</span> Requiring procurement action · View requests</small></button>
         <button type="button" class="metric metric-action" data-metric-page="suppliers" data-metric-filter="Active" aria-label="View active suppliers"><span class="metric-top"><span>Active suppliers</span><span class="metric-icon purple"><i class="hgi-stroke hgi-users" aria-hidden="true"></i></span></span><strong id="mSuppliers">—</strong><small>Across your supplier network · View suppliers</small></button>
@@ -434,5 +451,6 @@
 <script src="/static/app.js?v=20261214-mobile-latency"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
 <script src="/static/auth.js?v=20261214-mobile-latency"></script>
+<script src="/static/first-procurement.js?v=20261218-onboarding"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>

@@ -75,6 +75,7 @@
       if (typeof loadCompanyProfile === "function") startupTasks.push(loadCompanyProfile());
       if (typeof fetchDashboard === "function") startupTasks.push(fetchDashboard());
       await Promise.all(startupTasks);
+      window.dispatchEvent(new CustomEvent("procureai:workspace-ready", {detail: {tenantId: currentSession?.tenant_id || "default", userId: currentSession?.user_id || currentSession?.id || currentSession?.email || currentSession?.username || "member"}}));
       // Warm slower sections in the background so navigation does not wait on the network.
       if (typeof prefetchWorkspaceViews === "function") prefetchWorkspaceViews();
       // Backups are loaded only when the user opens Settings, not on every workspace entry.
