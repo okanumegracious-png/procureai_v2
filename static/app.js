@@ -430,6 +430,7 @@ async function fetchDashboard() {
   dashboardData.rfqStatus = Object.fromEntries((rfqData.requests || []).map(item => [String(item.request_id), item]));
   invoiceRecords = invoiceData.invoices || [];
   renderDashboard();
+  window.dispatchEvent(new CustomEvent("procureai:dashboard-ready", {detail: {metrics: dashboardData.metrics || {}, requests: dashboardData.requests || [], suppliers: dashboardData.suppliers || [], orders: dashboardData.orders || [], quotes: quoteRecords || []}}));
 }
 function projectDate(value) {
   if (!value) return "Not set";
