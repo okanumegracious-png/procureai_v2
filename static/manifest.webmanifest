@@ -11,9 +11,9 @@
   "theme_color": "#101b2d",
   "icons": [
     {
-      "src": "/static/procureai-logo.jpg",
+      "src": "/static/procureai-logo-transparent.png",
       "sizes": "any",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
