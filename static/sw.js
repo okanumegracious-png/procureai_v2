@@ -1,11 +1,11 @@
-const CACHE_NAME = "procureai-shell-v29-legal-buttons";
+const CACHE_NAME = "procureai-shell-v30-navigation-logo-stability";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css?v=20261218-legal-buttons",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
-  "/static/theme.js?v=20261218-surface-aware-logos",
+  "/static/theme.js?v=20261218-navigation-logo-stability",
   "/static/legal.css?v=20261218-legal-buttons",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
@@ -42,15 +42,15 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
-    // Serve the installed shell immediately, then refresh its cached copy.
+    // Cache each navigated URL independently. Returning "/" for every
+    // navigation caused legal pages and other routes to show the homepage.
     const cachePromise = caches.open(CACHE_NAME);
     const networkPromise = fetch(request).then(response => {
       if (!response.ok) return response;
-      return cachePromise.then(cache => cache.put("/", response.clone())).then(() => response);
+      return cachePromise.then(cache => cache.put(request, response.clone())).then(() => response);
     });
-    event.waitUntil(networkPromise.catch(() => {}));
     event.respondWith(
-      cachePromise.then(cache => cache.match("/"))
+      cachePromise.then(cache => cache.match(request))
         .then(cached => cached || networkPromise)
         .catch(() => networkPromise)
     );
