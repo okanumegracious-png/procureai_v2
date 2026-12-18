@@ -35,6 +35,19 @@
       button.setAttribute("title", label);
     }
 
+    var logos = document.querySelectorAll("img[data-logo-light][data-logo-dark]");
+    for (var logoIndex = 0; logoIndex < logos.length; logoIndex += 1) {
+      var logo = logos[logoIndex];
+      var nextLogo = dark ? logo.getAttribute("data-logo-dark") : logo.getAttribute("data-logo-light");
+      if (nextLogo && logo.getAttribute("src") !== nextLogo) logo.setAttribute("src", nextLogo);
+    }
+
+    var favicon = document.querySelector('link[rel="icon"][data-logo-light][data-logo-dark]');
+    if (favicon) {
+      var nextFavicon = dark ? favicon.getAttribute("data-logo-dark") : favicon.getAttribute("data-logo-light");
+      if (nextFavicon) favicon.setAttribute("href", nextFavicon);
+    }
+
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute("content", dark ? "#0e1622" : "#101b2d");
