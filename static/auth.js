@@ -194,5 +194,25 @@
     }
     try { await loadWorkspace(); }
     catch (error) { showLogin("Unable to verify your session. Check your connection and try again."); }
-  })();
+  
+  // Public legal links remain available before sign-in and inside authenticated workspaces.
+  const addLegalLinks = (host, className) => {
+    if (!host || host.querySelector(".procureai-legal-links")) return;
+    const nav = document.createElement("nav");
+    nav.className = "procureai-legal-links " + className;
+    nav.setAttribute("aria-label", "Legal information");
+    const terms = document.createElement("a");
+    terms.href = "/static/terms.html";
+    terms.textContent = "Terms of Service";
+    const privacy = document.createElement("a");
+    privacy.href = "/static/privacy.html";
+    privacy.textContent = "Privacy Policy";
+    nav.append(terms, privacy);
+    host.appendChild(nav);
+  };
+  addLegalLinks(document.getElementById("loginScreen"), "login-legal-links");
+  addLegalLinks(document.querySelector(".onboarding-footer"), "onboarding-legal-links");
+  addLegalLinks(document.querySelector(".sidebar-bottom"), "workspace-legal-links");
+
+})();
 })();
