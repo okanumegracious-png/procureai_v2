@@ -279,6 +279,8 @@ def _deliver_supplier_email(message: EmailMessage, recipient, body_text: str, ht
                 error_description = error_info.get("message", "")
             else:
                 error_code, error_description = "", ""
+            if error_code == "invalid_grant":
+                raise HTTPException(status_code=503, detail="The Gmail authorization for outgoing email has expired or was revoked. An administrator must reconnect it: generate a new OAuth refresh token and update GMAIL_REFRESH_TOKEN in Railway (see docs/GMAIL_API_SETUP.md).")
             diagnostic = f"{stage} failed with HTTP {exc.code}"
             if error_code: diagnostic += f" ({str(error_code)[:80]})"
             if error_description: diagnostic += f": {' '.join(str(error_description).split())[:240]}"

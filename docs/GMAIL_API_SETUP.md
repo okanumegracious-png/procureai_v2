@@ -34,3 +34,9 @@ Google may display an unverified-app warning while the OAuth consent screen is i
 For each supplier request, ProcureAI exchanges the refresh token for a short-lived access token and sends the message through `users.messages.send`. Tokens are read from Railway environment variables and are not written to the ProcureAI database. Provider errors are returned to the UI without exposing OAuth credentials.
 
 A successful API response means Google accepted the message for sending; confirm delivery in Gmail's Sent folder and with the recipient during the first live test.
+
+## Troubleshooting
+
+**`OAuth refresh-token exchange failed with HTTP 400 (invalid_grant)`** means Google no longer accepts `GMAIL_REFRESH_TOKEN`. The most common cause is the OAuth consent screen being in **Testing**: Google expires refresh tokens after seven days in that state. Other causes are a changed Google password, revoked access, a rotated client secret, or a token unused for six months.
+
+To repair it: repeat steps 6–9 to authorize again and mint a fresh refresh token, update `GMAIL_REFRESH_TOKEN` in Railway, and redeploy. To stop the weekly expiry, publish the OAuth consent screen (Testing → In production) once the app is ready for real users.
