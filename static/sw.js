@@ -1,4 +1,4 @@
-const CACHE_NAME = "procureai-shell-v34-landing";
+const CACHE_NAME = "procureai-shell-v35-landing-root";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -43,17 +43,22 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
-    // Cache each navigated URL independently. Returning "/" for every
-    // navigation caused legal pages and other routes to show the homepage.
+    // Navigations are network-first: "/" renders the landing page for anonymous
+    // visitors and the workspace for signed-in ones, so a cached copy must never
+    // win over a fresh response. The cache is kept as the offline fallback.
     const cachePromise = caches.open(CACHE_NAME);
     const networkPromise = fetch(request).then(response => {
-      if (!response.ok) return response;
-      return cachePromise.then(cache => cache.put(request, response.clone())).then(() => response);
+      if (response.ok) {
+        cachePromise.then(cache => cache.put(request, response.clone())).catch(() => {});
+      }
+      return response;
     });
     event.respondWith(
-      cachePromise.then(cache => cache.match(request))
-        .then(cached => cached || networkPromise)
-        .catch(() => networkPromise)
+      networkPromise.catch(() =>
+        cachePromise.then(cache => cache.match(request))
+          .then(cached => cached || cache.match("/"))
+          .then(fallback => fallback || Response.error())
+      )
     );
     return;
   }

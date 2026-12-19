@@ -3326,8 +3326,14 @@ def welcome_page():
 
 
 @app.get("/")
-def index():
-    return FileResponse(BASE_DIR / "static" / "index.html")
+def index(request: Request):
+    # Public front door: anonymous visitors get the landing page, while
+    # sign-in, demo, magic-link and authenticated sessions keep the workspace.
+    if (request.query_params.get("signin") or request.query_params.get("demo")
+            or request.query_params.get("magic_token")
+            or request.cookies.get(SESSION_COOKIE)):
+        return FileResponse(BASE_DIR / "static" / "index.html")
+    return FileResponse(BASE_DIR / "static" / "welcome.html")
 
 
 @app.get("/billing")
