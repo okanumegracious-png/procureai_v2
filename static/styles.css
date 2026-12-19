@@ -951,4 +951,61 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 .register-load-more .btn { min-height: 42px; white-space: nowrap; }
 .register-load-more-cards { grid-column: 1 / -1; display: flex; justify-content: center; padding: 12px 0 4px; }
 
+/* Footer legal navigation */
+.footer-legal-links{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:12px;font-weight:700;letter-spacing:0;text-transform:none}
+.footer-legal-links a{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border:1px solid var(--line,#cbd5e1);border-radius:8px;background:var(--surface,#fff);color:var(--text,#243247);text-decoration:none;transition:background .18s ease,border-color .18s ease,color .18s ease}
+.footer-legal-links a:hover{background:var(--surface-hover,#eef7f3);border-color:var(--accent,#12845f);color:var(--accent,#087b59)}
+.app-creator-footer .footer-legal-links{margin:0}
+@media(max-width:520px){.footer-legal-links{gap:14px}}
+
+
+/* Approved ProcureAI brand artwork */
+.login-brand{justify-content:flex-start}
+.login-brand img,.onboarding-brand img,.sidebar .brand img{display:block;width:104px;height:104px;max-width:100%;object-fit:contain;flex:0 0 auto}
+.onboarding-brand.onboarding-mark-only img{width:96px;height:96px}
+.sidebar .brand{padding:0 10px 24px;justify-content:flex-start}
+@media(max-width:700px){.login-brand img{width:92px;height:92px}.sidebar .brand img{width:88px;height:88px}}
+
+/* Keep legal navigation as plain text, without a separate footer panel or boxed link. */
+.app-creator-footer{
+  background:transparent !important;
+  border-top:0 !important;
+  box-shadow:none !important;
+  padding:8px 12px !important;
+}
+.footer-legal-links a{
+  min-height:0 !important;
+  padding:2px 0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.footer-legal-links a:hover{
+  background:transparent !important;
+  border-color:transparent !important;
+  text-decoration:underline;
+}
+
+
+
+/* Compact, icon-only workspace utilities; accessible names remain available to assistive tech. */
+.top-actions .utility-icon-btn{
+  display:inline-grid;
+  place-items:center;
+  width:36px;
+  height:36px;
+  padding:0;
+  border:1px solid var(--line,#dce3e9);
+  border-radius:7px;
+  background:var(--surface,#fff);
+  color:var(--text,#344256);
+  cursor:pointer;
+}
+.top-actions .utility-icon-btn .hgi-stroke{font-size:19px}
+.top-actions .utility-icon-btn:hover{border-color:#15966c;color:#12845f}
+.top-actions .utility-icon-btn:focus-visible{outline:3px solid #15966c55;outline-offset:2px}
+.top-actions .btn-install[hidden]{display:none!important}
+@media(max-width:520px){.top-actions .utility-icon-btn{width:34px;height:34px}}
+
 .login-demo-hint{margin:8px 0 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;background:var(--bg);color:var(--muted);font-size:11px;line-height:1.5}.login-demo-hint b{color:var(--ink)}

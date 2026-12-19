@@ -84,6 +84,7 @@
       if (typeof loadCompanyProfile === "function") startupTasks.push(loadCompanyProfile());
       if (typeof fetchDashboard === "function") startupTasks.push(fetchDashboard());
       await Promise.all(startupTasks);
+      window.dispatchEvent(new CustomEvent("procureai:workspace-ready", {detail: {tenantId: currentSession?.tenant_id || "default", userId: currentSession?.user_id || currentSession?.id || currentSession?.email || currentSession?.username || "member"}}));
       // Warm slower sections in the background so navigation does not wait on the network.
       if (typeof prefetchWorkspaceViews === "function") prefetchWorkspaceViews();
       // Backups are loaded only when the user opens Settings, not on every workspace entry.
@@ -208,5 +209,34 @@
     }
     try { await loadWorkspace(); }
     catch (error) { showLogin("Unable to verify your session. Check your connection and try again."); }
-  })();
+  
+  const legalLinkStyle = document.createElement("style");
+  legalLinkStyle.textContent = `
+    .procureai-legal-links{display:flex;gap:10px;align-items:center;font-size:12px}
+    .procureai-legal-links a{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#243247;font-weight:700;text-decoration:none;transition:background .18s ease,border-color .18s ease,color .18s ease}
+    .procureai-legal-links a:hover{background:#eef7f3;border-color:#12845f;color:#087b59}
+    .login-legal-links{justify-content:center;margin:16px auto 0}
+    .workspace-legal-links{padding:12px 4px 0;border-top:1px solid #2a3a50;flex-wrap:wrap}
+    .workspace-legal-links a{background:transparent;border-color:#53647b;color:#e1e8f0}
+    .workspace-legal-links a:hover{background:#263a50;border-color:#9eb2c9;color:#fff}
+    @media(max-width:600px){.procureai-legal-links{flex-wrap:wrap;justify-content:center}}
+  `;
+  document.head.appendChild(legalLinkStyle);
+  // Public legal links remain available before sign-in and inside authenticated workspaces.
+  const addLegalLinks = (host, className) => {
+    if (!host || host.querySelector(".procureai-legal-links")) return;
+    const nav = document.createElement("nav");
+    nav.className = "procureai-legal-links " + className;
+    nav.setAttribute("aria-label", "Legal information");
+    const legal = document.createElement("a");
+    legal.href = "/static/legal.html";
+    legal.textContent = "Terms & Privacy";
+    nav.append(legal);
+    host.appendChild(nav);
+  };
+  // The onboarding footer already contains this link in the page markup.
+  addLegalLinks(document.getElementById("loginScreen"), "login-legal-links");
+  addLegalLinks(document.querySelector(".sidebar-bottom"), "workspace-legal-links");
+
+})();
 })();

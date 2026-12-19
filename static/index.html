@@ -18,7 +18,7 @@
   </script>
   <meta name="description" content="ProcureAI industrial procurement and operations workspace.">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/static/procureai-icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/procureai-logo-light.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" type="image/png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -32,6 +32,8 @@
   <link rel="stylesheet" href="/static/styles.css?v=20261219-landing">
   <link rel="stylesheet" href="/static/d3motion.css?v=20261214-d3motion">
   <link rel="stylesheet" href="/static/dark-mode.css?v=20261216-dark-mode">
+  <link rel="stylesheet" href="/static/first-procurement.css?v=20261218-onboarding">
+  <link rel="stylesheet" href="/static/unslop.css?v=20261218-unslop">
 </head>
 <body>
 <section class="login-screen" id="loginScreen">
@@ -40,7 +42,7 @@
     <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
   </button>
   <form class="login-card" id="loginForm" method="post" action="/api/auth/login">
-    <div class="login-brand"><span class="brand-mark">P</span><span>procure<span class="brand-ai">ai</span></span></div>
+    <div class="login-brand"><img src="/static/procureai-logo-light.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" alt="ProcureAI logo" width="104" height="104"></div>
     <span class="eyebrow">PRIVATE WORKSPACE</span><h1>Welcome back</h1><p>Sign in to access your procurement workspace.</p>
     <label>Username<input id="loginUsername" name="username" autocomplete="username" required></label>
     <label>Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label>
@@ -75,7 +77,7 @@
 <section class="onboarding-screen" id="onboardingScreen" hidden>
   <div class="onboarding-shell">
     <header class="onboarding-topbar">
-      <a class="onboarding-brand onboarding-mark-only" href="#" aria-label="ProcureAI home"><span class="brand-mark">P</span></a>
+      <a class="onboarding-brand onboarding-mark-only" href="#" aria-label="ProcureAI home"><img src="/static/procureai-logo-light.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" alt="ProcureAI logo" width="96" height="96"></a>
       <div class="onboarding-session"><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button type="button" class="btn btn-primary onboarding-enter-top" id="topEnterWorkspaceBtn">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
     </header>
 
@@ -105,13 +107,13 @@
       </div>
       <p class="onboarding-security-note"><span aria-hidden="true">↳</span> Each company receives its own data store. A user can only open a workspace after verifying an email address that has access to it.</p>
     </section>
-    <footer class="onboarding-footer"><span>PROCUREAI · INDUSTRIAL PROCUREMENT OPERATIONS</span><span>AI reads. The math calculates. People approve.</span></footer>
+    <footer class="onboarding-footer"><span>PROCUREAI · INDUSTRIAL PROCUREMENT OPERATIONS</span><span>AI reads. The math calculates. People approve.</span><nav class="footer-legal-links" aria-label="Legal"><a href="/static/legal.html">Terms &amp; Privacy</a></nav></footer>
   </div>
 </section>
 
 <div class="app-shell" id="appShell" hidden>
   <aside class="sidebar" id="sidebar">
-    <a class="brand" href="#"><span class="brand-mark">P</span><span>procure<span class="brand-ai">ai</span><small>INDUSTRIAL OPERATIONS</small></span></a>
+    <a class="brand" href="#" aria-label="ProcureAI home"><img src="/static/procureai-logo-dark.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" data-logo-surface="dark" alt="ProcureAI logo" width="104" height="104"></a>
     <div class="workspace-label">WORKSPACE</div>
     <nav class="nav">
       <button class="nav-item active" data-page="overview"><span><i class="hgi-stroke hgi-dashboard-circle" aria-hidden="true"></i></span> Overview</button>
@@ -137,7 +139,7 @@
     <header class="topbar">
       <button class="mobile-menu" id="mobileMenu" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><i class="hgi-stroke hgi-menu-01" aria-hidden="true"></i></button>
       <div class="crumb">Workspace <span>/</span> <b id="crumbTitle">Overview</b></div>
-      <div class="top-actions"><span class="live-dot"></span><span class="system-label">Private workspace</span><button class="btn btn-install" id="installAppBtn" type="button" hidden><span aria-hidden="true"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i></span> Install app</button><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button class="signout-btn" id="logoutBtn" type="button">Sign out</button><div class="top-avatar">GO</div></div>
+      <div class="top-actions"><span class="live-dot"></span><span class="system-label">Private workspace</span><button class="icon-btn utility-icon-btn btn-install" id="installAppBtn" type="button" aria-label="Install ProcureAI" title="Install ProcureAI" hidden><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i></button><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button class="icon-btn utility-icon-btn signout-icon-btn" id="logoutBtn" type="button" aria-label="Sign out" title="Sign out"><i class="hgi-stroke hgi-logout-01" aria-hidden="true"></i></button><div class="top-avatar">GO</div></div>
     </header>
 
     <section class="page active" id="page-overview">
@@ -145,6 +147,23 @@
         <div><div class="eyebrow"><span id="today"></span></div><h1>Operations overview</h1><p class="subheading">A live view of your organisation’s projects, procurement and operational decisions.</p></div>
         <button class="btn btn-primary" data-modal="requestModal"><i class="hgi-stroke hgi-plus" aria-hidden="true"></i> New purchase request</button>
       </div>
+      <section class="first-procurement" id="firstProcurement" aria-labelledby="firstProcurementTitle" hidden>
+  <div class="first-procurement-head">
+    <div><span class="eyebrow">YOUR FIRST PROCUREMENT</span><h2 id="firstProcurementTitle">A clear first step. A stronger procurement process.</h2><p>Complete the essentials at your pace. Your progress follows the real records in this workspace.</p></div>
+    <button type="button" class="first-procurement-dismiss" id="dismissFirstProcurement" aria-label="Dismiss getting started guide">Dismiss</button>
+  </div>
+  <div class="first-procurement-progress"><span id="firstProcurementProgressFill"></span></div>
+  <div class="first-procurement-meta"><span id="firstProcurementProgressText">0 of 5 milestones complete</span><span id="firstProcurementNextLabel">Start with a project</span></div>
+  <ol class="first-procurement-steps" id="firstProcurementSteps">
+    <li data-onboarding-step="project"><span class="first-procurement-number">01</span><div><strong>Create a project</strong><small>Give the work a name, location and budget.</small></div><button type="button" class="btn btn-primary" data-onboarding-action="project">Create project</button></li>
+    <li data-onboarding-step="request"><span class="first-procurement-number">02</span><div><strong>Record the requirement</strong><small>Capture the item, quantity and delivery need.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="request">Add requirement</button></li>
+    <li data-onboarding-step="supplier"><span class="first-procurement-number">03</span><div><strong>Build your supplier options</strong><small>Add suppliers before requesting offers.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="supplier">Add supplier</button></li>
+    <li data-onboarding-step="quote"><span class="first-procurement-number">04</span><div><strong>Collect a quotation</strong><small>Bring supplier offers into one working record.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="quote">View quotations</button></li>
+    <li data-onboarding-step="order"><span class="first-procurement-number">05</span><div><strong>Review the purchase order</strong><small>Keep the decision and approval traceable.</small></div><button type="button" class="btn btn-ghost" data-onboarding-action="order">View orders</button></li>
+  </ol>
+  <p class="first-procurement-footnote">No sample records are created. Each milestone is recognised only when your workspace contains the corresponding record.</p>
+</section>
+
       <div class="metric-grid">
         <button type="button" class="metric metric-action" data-metric-page="requests" data-metric-filter="Open" aria-label="View open purchase requests"><span class="metric-top"><span>Open requests</span><span class="metric-icon blue"><i class="hgi-stroke hgi-file-text" aria-hidden="true"></i></span></span><strong id="mRequests">—</strong><small><span class="positive">●</span> Requiring procurement action · View requests</small></button>
         <button type="button" class="metric metric-action" data-metric-page="suppliers" data-metric-filter="Active" aria-label="View active suppliers"><span class="metric-top"><span>Active suppliers</span><span class="metric-icon purple"><i class="hgi-stroke hgi-users" aria-hidden="true"></i></span></span><strong id="mSuppliers">—</strong><small>Across your supplier network · View suppliers</small></button>
@@ -279,6 +298,7 @@
       <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>PO</th><th>SUPPLIER</th><th>DESCRIPTION</th><th>TOTAL</th><th>ISSUED</th><th>DUE</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="allInvoices"><tr><td colspan="9">Loading invoices…</td></tr></tbody></table></div></section>
     </section>
   </main>
+  <footer class="app-creator-footer"><nav class="footer-legal-links" aria-label="Legal"><a href="/static/legal.html">Terms &amp; Privacy</a></nav></footer>
 </div>
 
 <div class="modal-backdrop" id="projectModal"><div class="modal project-create-modal">
@@ -390,11 +410,11 @@
 <div id="poPreviewContent" class="po-preview-content"></div>
 <div class="form-actions po-preview-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="confirmGeneratePo" disabled>Generate PO proposal</button></div>
 </div></div>
-<footer class="app-creator-footer">Created by Gracious - +2348036421877</footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/theme.js?v=20261216-dark-mode"></script>
+<script src="/static/theme.js?v=20261218-login-logo-fix"></script>
 <script src="/static/app.js?v=20261214-mobile-latency"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
 <script src="/static/auth.js?v=20261219-landing"></script>
+<script src="/static/first-procurement.js?v=20261218-onboarding"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>

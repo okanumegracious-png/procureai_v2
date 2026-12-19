@@ -1,16 +1,21 @@
-const CACHE_NAME = "procureai-shell-v21";
+const CACHE_NAME = "procureai-shell-v34-landing";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css?v=20261219-landing",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
-  "/static/theme.js?v=20261216-dark-mode",
+  "/static/theme.js?v=20261218-login-logo-fix",
+  "/static/legal.css?v=20261218-legal-buttons",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
   "/static/auth.js?v=20261219-landing",
+  "/static/first-procurement.js?v=20261218-onboarding",
+  "/static/first-procurement.css?v=20261218-onboarding",
+  "/static/unslop.css?v=20261218-unslop",
   "/static/job-completion.js",
-  "/static/procureai-icon.svg",
+  "/static/procureai-logo-light.png",
+  "/static/procureai-logo-dark.png",
 ];
 
 self.addEventListener("install", event => {
@@ -38,19 +43,15 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
-    // Only the workspace shell is cached here. Public pages such as /welcome
-    // and /billing must reach the network or returning visitors would always
-    // land back inside the app shell.
-    if (url.pathname !== "/") return;
-    // Serve the installed shell immediately, then refresh its cached copy.
+    // Cache each navigated URL independently. Returning "/" for every
+    // navigation caused legal pages and other routes to show the homepage.
     const cachePromise = caches.open(CACHE_NAME);
     const networkPromise = fetch(request).then(response => {
       if (!response.ok) return response;
-      return cachePromise.then(cache => cache.put("/", response.clone())).then(() => response);
+      return cachePromise.then(cache => cache.put(request, response.clone())).then(() => response);
     });
-    event.waitUntil(networkPromise.catch(() => {}));
     event.respondWith(
-      cachePromise.then(cache => cache.match("/"))
+      cachePromise.then(cache => cache.match(request))
         .then(cached => cached || networkPromise)
         .catch(() => networkPromise)
     );
