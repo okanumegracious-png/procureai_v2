@@ -10,12 +10,16 @@ colors:
   muted-dark: "#98a6b8"
   field-dark: "#101a27"
   green: "#4fc99c"
+  green-soft: "#7ddbb4"
+  green-ink: "#08130e"
   green-deep: "#167a58"
+  green-edge: "#1f4a39"
   green-light-mode: "#15966c"
   green-bg-dark: "#122a20"
   amber: "#e3b567"
   blue: "#8ab4f8"
   red: "#f09191"
+  faint-dark: "#8595a9"
   paper: "#f6f8fb"
   paper-surface: "#ffffff"
   ink: "#182438"
@@ -34,18 +38,74 @@ typography:
     fontWeight: 800
     lineHeight: 1.08
     letterSpacing: "-0.03em"
+  headline-min:
+    fontFamily: "Manrope, Segoe UI, sans-serif"
+    fontSize: "27px"
+    fontWeight: 800
+    lineHeight: 1.08
+    letterSpacing: "-0.03em"
+  display-min:
+    fontFamily: "Manrope, Segoe UI, sans-serif"
+    fontSize: "32px"
+    fontWeight: 800
+    lineHeight: 1.02
+    letterSpacing: "-0.035em"
+  display-mid:
+    fontFamily: "Manrope, Segoe UI, sans-serif"
+    fontSize: "44px"
+    fontWeight: 800
+    lineHeight: 1.02
+    letterSpacing: "-0.035em"
+  title:
+    fontFamily: "Manrope, Segoe UI, sans-serif"
+    fontSize: "16px"
+    fontWeight: 700
+    lineHeight: 1.3
   body:
     fontFamily: "DM Sans, Segoe UI, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.6
+  body-app:
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.5
+  small:
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.5
+  caption:
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: 1.45
   micro:
     fontFamily: "DM Sans, Segoe UI, sans-serif"
     fontSize: "11px"
     fontWeight: 700
     lineHeight: 1.4
     letterSpacing: "0.09em"
+  micro-tight:
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
+    fontSize: "10px"
+    fontWeight: 700
+    lineHeight: 1.3
+    letterSpacing: "0.08em"
+  micro-min:
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
+    fontSize: "8px"
+    fontWeight: 700
+    lineHeight: 1.2
+    letterSpacing: "0.08em"
+  mono:
+    fontFamily: "ui-monospace, Cascadia Code, Consolas, monospace"
+    fontSize: "11px"
+    fontWeight: 400
+    lineHeight: 1.4
 rounded:
+  xs: "4px"
   control: "8px"
   fragment: "10px"
   plate: "12px"

@@ -110,22 +110,18 @@ html[data-theme="light"] { scrollbar-color: #c3ceda #eef2f7; }
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   text-decoration: none;
-  font: 800 18px var(--display);
-  letter-spacing: -0.04em;
   color: var(--ink-strong);
 }
 .wordmark-mark {
-  width: 30px; height: 30px;
-  border-radius: 8px;
-  background: var(--green);
-  color: #08130e;
-  display: grid; place-items: center;
-  font: 800 17px var(--display);
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  flex: none;
 }
-html[data-theme="light"] .wordmark-mark { color: #ffffff; }
-.wordmark .ai { color: var(--green-text); }
+.wordmark-name { font: 800 18px var(--display); letter-spacing: -0.03em; }
+.wordmark-name .ai { color: var(--green-text); }
 .site-nav { display: flex; gap: 28px; font-size: 13px; color: var(--muted); }
 .site-nav a { text-decoration: none; }
 .site-nav a:hover { color: var(--ink-strong); }
@@ -351,7 +347,7 @@ html[data-theme="dark"] .theme-toggle .theme-icon-sun { display: block; }
 
 /* Start */
 .start-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 72px; align-items: start; }
-.start h2 { font-size: clamp(30px, 3.8vw, 46px); line-height: 1.05; letter-spacing: -0.035em; margin: 0 0 16px; font-weight: 800; }
+.start h2 { font-size: clamp(32px, 3.8vw, 44px); line-height: 1.05; letter-spacing: -0.035em; margin: 0 0 16px; font-weight: 800; }
 .start p { color: var(--muted); max-width: 46ch; margin: 0; }
 .start-alt { margin-top: 18px !important; font-size: 13px; }
 .start-alt a { color: var(--green-text); text-decoration: underline; text-underline-offset: 3px; }
