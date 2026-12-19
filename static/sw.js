@@ -1,14 +1,14 @@
-const CACHE_NAME = "procureai-shell-v19";
+const CACHE_NAME = "procureai-shell-v21";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/styles.css?v=20261214-mobile-latency",
+  "/static/styles.css?v=20261219-landing",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
   "/static/theme.js?v=20261216-dark-mode",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
-  "/static/auth.js?v=20261214-mobile-latency",
+  "/static/auth.js?v=20261219-landing",
   "/static/job-completion.js",
   "/static/procureai-icon.svg",
 ];
@@ -38,6 +38,10 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
+    // Only the workspace shell is cached here. Public pages such as /welcome
+    // and /billing must reach the network or returning visitors would always
+    // land back inside the app shell.
+    if (url.pathname !== "/") return;
     // Serve the installed shell immediately, then refresh its cached copy.
     const cachePromise = caches.open(CACHE_NAME);
     const networkPromise = fetch(request).then(response => {

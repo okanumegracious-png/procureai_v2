@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e1622">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem("procureai-theme");
+        var dark = stored === "dark" || (stored !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      } catch (error) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
+  <meta name="description" content="ProcureAI keeps every purchase request tied to its project, budget, approval, supplier quote and purchase order. Procurement control for construction, engineering and industrial teams.">
+  <link rel="icon" href="/static/procureai-icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>ProcureAI — Procurement control from request to PO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/welcome.css?v=20261219-landing">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap head-inner">
+      <a class="wordmark" href="/welcome" aria-label="ProcureAI home"><span class="wordmark-mark">P</span><span>procure<span class="ai">ai</span></span></a>
+      <nav class="site-nav" aria-label="Page sections">
+        <a href="#workflow">Workflow</a>
+        <a href="#product">Product</a>
+        <a href="#pricing">Pricing</a>
+      </nav>
+      <div class="head-actions">
+        <button class="theme-toggle icon-btn" type="button" aria-label="Switch color theme" title="Switch color theme" aria-pressed="false">
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg>
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <a class="signin-link" href="/?signin=1">Sign in</a>
+        <a class="btn btn-primary head-cta" id="headCta" href="#start">Start free workspace</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- First viewport: the inbound mess resolving into one accountable record -->
+    <section class="hero wrap" aria-labelledby="heroTitle">
+      <div class="hero-copy">
+        <h1 id="heroTitle">Control procurement from <em>request</em> to <em>PO</em>.</h1>
+        <p class="hero-lede">ProcureAI keeps every purchase request tied to its project, budget, approval, supplier quote and purchase order. Built for construction, engineering and industrial teams.</p>
+
+        <form class="signup" id="heroSignup" novalidate>
+          <div class="signup-fields">
+            <label class="field"><span>Work email</span><input type="email" name="email" autocomplete="email" placeholder="you@company.com" required></label>
+            <label class="field"><span>Company</span><input type="text" name="company_name" autocomplete="organization" placeholder="Acme Industrial Ltd" minlength="2" maxlength="200" required></label>
+            <button class="btn btn-primary" type="submit">Start free workspace</button>
+          </div>
+          <p class="form-status" role="status" aria-live="polite"></p>
+          <p class="hero-subactions"><a href="/?demo=1">Explore the live demo</a><span aria-hidden="true">·</span><a href="/?signin=1">Already have a workspace? Sign in</a></p>
+        </form>
+      </div>
+
+      <div class="resolve" aria-label="A WhatsApp request and a supplier email resolving into a structured purchase request record">
+        <div class="inbound">
+          <figure class="frag frag-wa">
+            <figcaption><span class="frag-dot"></span>WhatsApp · site manager</figcaption>
+            <p>We need 18 tonnes of T12 reinforcement steel for the Lagos Tower slab. Urgent — before 24 Dec.</p>
+          </figure>
+          <figure class="frag frag-mail">
+            <figcaption><span class="frag-dot"></span>Email · supplier quote</figcaption>
+            <p>Aluco Systems: 18t T12 at ₦12,480,000, delivery 5 days, valid 14 days.</p>
+            <span class="frag-attach">quote.pdf</span>
+          </figure>
+        </div>
+        <div class="resolve-arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></svg>
+          <small>resolved</small>
+        </div>
+        <article class="record">
+          <header class="record-head">
+            <div><span class="record-kicker">Purchase request</span><b>PR-1042 · Reinforcement steel T12</b></div>
+            <span class="pill pill-green">Approved</span>
+          </header>
+          <dl class="record-fields">
+            <div><dt>Project</dt><dd>Lagos Tower</dd></div>
+            <div><dt>Quantity</dt><dd>18 tonnes</dd></div>
+            <div><dt>Project budget</dt><dd>₦48,000,000</dd></div>
+            <div><dt>Required by</dt><dd>24 Dec 2026</dd></div>
+            <div><dt>Linked quote</dt><dd>₦12,480,000 · Aluco</dd></div>
+            <div><dt>Purchase order</dt><dd>PO-0831 · <span class="pill pill-blue">Pending</span></dd></div>
+          </dl>
+          <footer class="record-approval">
+            <span class="record-kicker">Approval chain</span>
+            <ol class="mini-chain">
+              <li class="done"><i>✓</i>Buyer</li>
+              <li class="done"><i>✓</i>Project lead</li>
+              <li class="now"><i>3</i>Admin approval</li>
+              <li><i>4</i>PO issued</li>
+            </ol>
+          </footer>
+        </article>
+      </div>
+
+      <div class="hero-chain" aria-hidden="true">
+        <span class="chain-node done">Request</span>
+        <span class="chain-node done">Approval</span>
+        <span class="chain-node now">RFQ</span>
+        <span class="chain-node">Quotes</span>
+        <span class="chain-node">Compare</span>
+        <span class="chain-node">PO</span>
+        <span class="chain-node">Invoice</span>
+        <span class="chain-node">Delivery</span>
+      </div>
+    </section>
+
+    <!-- The chain, step by step -->
+    <section class="section workflow" id="workflow" aria-labelledby="workflowTitle">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="workflowTitle">One record, from first message to final invoice.</h2>
+          <p>Each step keeps what the step before it established. Nothing is retyped, and no approval gets lost between email threads.</p>
+        </div>
+        <ol class="chain-list">
+          <li class="chain-row">
+            <span class="chain-index">01</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/request.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>Request</h3><p>A WhatsApp message, email or BOQ becomes a structured purchase request. ProcureAI reads it; you review every field before it is saved.</p></div>
+            <span class="chain-chip">AI reads · you confirm</span>
+          </li>
+          <li class="chain-row">
+            <span class="chain-index">02</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/approval.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>Approval</h3><p>The request is checked against the project it belongs to and the budget it draws from, before anyone buys.</p></div>
+            <span class="chain-chip">Project-linked</span>
+          </li>
+          <li class="chain-row">
+            <span class="chain-index">03</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/rfq.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>RFQ</h3><p>Verified suppliers are invited by formal email, with the request attached and the supplier portal ready for their response.</p></div>
+            <span class="chain-chip">Supplier portal</span>
+          </li>
+          <li class="chain-row">
+            <span class="chain-index">04</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/quote.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>Quotations</h3><p>Supplier replies are captured as quotes, even when the pricing arrives as an informal WhatsApp message rather than a PDF.</p></div>
+            <span class="chain-chip">Structured quotes</span>
+          </li>
+          <li class="chain-row">
+            <span class="chain-index">05</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/compare.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>Comparison</h3><p>Offers are compared on price, delivery, technical fit and supplier record. The arithmetic stays visible and repeatable.</p></div>
+            <span class="chain-chip">Traceable math</span>
+          </li>
+          <li class="chain-row">
+            <span class="chain-index">06</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/po.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>Purchase order</h3><p>A PO is proposed from the chosen quotation and waits for a human decision. Nothing is awarded by the software alone.</p></div>
+            <span class="chain-chip">People approve</span>
+          </li>
+          <li class="chain-row">
+            <span class="chain-index">07</span>
+            <span class="chain-icon" style="--icon:url('/static/landing/icons/delivery.png')" aria-hidden="true"></span>
+            <div class="chain-body"><h3>Invoice &amp; delivery</h3><p>Invoices inherit the approved PO. Delivery evidence and job-completion reports close the record with an audit trail.</p></div>
+            <span class="chain-chip">Audit trail</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Real product screens -->
+    <section class="section product" id="product" aria-labelledby="productTitle">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="productTitle">The workspace, not a promise.</h2>
+          <p>Real screens from the ProcureAI workspace, shown in dark mode. Every figure below is committed to a record you can open.</p>
+        </div>
+        <figure class="plate plate-wide">
+          <div class="plate-frame"><img src="/static/landing/screens/overview.jpg" alt="ProcureAI operations overview with metric cards, the recent request register and top suppliers." loading="lazy" width="1425" height="901"></div>
+          <figcaption><b>The operations overview</b><span>Requests, suppliers, approvals and approved spend against budget in one register.</span></figcaption>
+        </figure>
+        <div class="plate-row">
+          <figure class="plate">
+            <div class="plate-frame"><img src="/static/landing/screens/quote-detail.jpg" alt="ProcureAI quotation record with landed cost, price breakdown, supplier information and delivery terms." loading="lazy" width="1441" height="901"></div>
+            <figcaption><b>Every quotation, itemised</b><span>Landed cost, freight, tax, technical review and payment terms on one record.</span></figcaption>
+          </figure>
+          <figure class="plate">
+            <div class="plate-frame"><img src="/static/landing/screens/project.jpg" alt="Project workspace showing budget, progress, purchase requests and linked quotations." loading="lazy" width="1425" height="901"></div>
+            <figcaption><b>Projects with the money attached</b><span>Every request, quote and PO stays linked to its project and budget.</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pricing as a tariff ledger, not a card wall -->
+    <section class="section pricing" id="pricing" aria-labelledby="pricingTitle">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="pricingTitle">Priced for the team doing the work.</h2>
+          <p>Monthly per workspace. Every new workspace starts with a 14-day Professional trial.</p>
+        </div>
+        <div class="tariff">
+          <article class="tariff-row">
+            <div class="tariff-id"><h3>Starter</h3><p>For small teams getting procurement under control.</p></div>
+            <ul class="tariff-features">
+              <li>Invoice records tied to purchase orders</li>
+              <li>Supplier and PO records</li>
+              <li>Basic procurement reporting</li>
+              <li>3 users · 100 invoices / month</li>
+            </ul>
+            <div class="tariff-price"><b>₦25,000</b><span>$19 / month</span></div>
+            <a class="btn btn-quiet" href="#start">Start</a>
+          </article>
+          <article class="tariff-row tariff-featured">
+            <div class="tariff-id"><h3>Professional <span class="tag">Trial</span></h3><p>For growing finance and operations teams.</p></div>
+            <ul class="tariff-features">
+              <li>Everything in Starter</li>
+              <li>PO approval workflows</li>
+              <li>Audit history and billing history</li>
+              <li>Advanced dashboards · 15 users · 750 invoices / month</li>
+            </ul>
+            <div class="tariff-price"><b>₦75,000</b><span>$59 / month</span></div>
+            <a class="btn btn-quiet" href="#start">Start</a>
+          </article>
+          <article class="tariff-row">
+            <div class="tariff-id"><h3>Accounting Firm</h3><p>For outsourced finance teams managing multiple clients.</p></div>
+            <ul class="tariff-features">
+              <li>Central client management</li>
+              <li>Isolated client workspaces</li>
+              <li>Client-specific policies and reporting</li>
+              <li>10 users · 5 client workspaces</li>
+            </ul>
+            <div class="tariff-price"><b>₦150,000</b><span>$129 / month</span></div>
+            <a class="btn btn-quiet" href="#start">Start</a>
+          </article>
+          <article class="tariff-row">
+            <div class="tariff-id"><h3>Enterprise</h3><p>Custom controls, volume and integrations.</p></div>
+            <ul class="tariff-features">
+              <li>Custom approval hierarchies</li>
+              <li>ERP integrations</li>
+              <li>Advanced governance</li>
+              <li>Dedicated support</li>
+            </ul>
+            <div class="tariff-price"><b>Custom</b><span>Talk to us</span></div>
+            <a class="btn btn-quiet" href="tel:+2348036421877">Contact</a>
+          </article>
+        </div>
+        <p class="tariff-note">Prices shown in Naira and US dollars. Your workspace’s Billing &amp; plan page carries the current catalogue, usage and payment history.</p>
+      </div>
+    </section>
+
+    <!-- Closing action -->
+    <section class="section start" id="start" aria-labelledby="startTitle">
+      <div class="wrap start-grid">
+        <div>
+          <h2 id="startTitle">Start with the request you already have.</h2>
+          <p>Create a workspace, verify your email and bring your first purchase request in. The Professional trial runs 14 days.</p>
+          <p class="start-alt">Prefer to look first? <a href="/?demo=1">Explore the live demo</a> or <a href="/?signin=1">sign in</a>.</p>
+        </div>
+        <form class="signup signup-panel" id="startSignup" novalidate>
+          <label class="field"><span>Work email</span><input type="email" name="email" autocomplete="email" placeholder="you@company.com" required></label>
+          <label class="field"><span>Company</span><input type="text" name="company_name" autocomplete="organization" placeholder="Acme Industrial Ltd" minlength="2" maxlength="200" required></label>
+          <button class="btn btn-primary" type="submit">Start free workspace</button>
+          <p class="form-status" role="status" aria-live="polite"></p>
+          <p class="signup-fine">No card required. Each company gets its own data store.</p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap foot-inner">
+      <div class="foot-brand">
+        <a class="wordmark" href="/welcome"><span class="wordmark-mark">P</span><span>procure<span class="ai">ai</span></span></a>
+        <p>AI reads. The math calculates. People approve.</p>
+      </div>
+      <div class="foot-links">
+        <a href="/?signin=1">Sign in</a>
+        <a href="/?demo=1">Live demo</a>
+        <a href="#pricing">Pricing</a>
+        <a href="tel:+2348036421877">+234 803 642 1877</a>
+      </div>
+      <div class="foot-end">
+        <button class="theme-toggle icon-btn" type="button" aria-label="Switch color theme" title="Switch color theme" aria-pressed="false">
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg>
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <span>© 2026 ProcureAI · Industrial procurement operations</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/theme.js?v=20261216-dark-mode"></script>
+  <script src="/static/welcome.js?v=20261219-landing"></script>
+</body>
+</html>

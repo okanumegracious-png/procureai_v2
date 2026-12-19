@@ -3320,6 +3320,11 @@ def get_dashboard_analysis(request_id: int):
         return analysis
 
 
+@app.get("/welcome")
+def welcome_page():
+    return FileResponse(BASE_DIR / "static" / "welcome.html")
+
+
 @app.get("/")
 def index():
     return FileResponse(BASE_DIR / "static" / "index.html")

@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T11:10:00Z",
+  "title": "Design System: ProcureAI",
+  "extensions": {
+    "shadows": [
+      { "name": "shadow", "value": "0 30px 80px rgba(0,0,0,.45)", "purpose": "Dark-theme floating records and modals." },
+      { "name": "shadow-light", "value": "0 24px 60px rgba(24,36,56,.12)", "purpose": "Light-theme floating records and modals." },
+      { "name": "shadow-soft", "value": "0 14px 40px rgba(0,0,0,.3)", "purpose": "Dark-theme fragments, plates, panels." },
+      { "name": "shadow-soft-light", "value": "0 12px 30px rgba(24,36,56,.08)", "purpose": "Light-theme fragments, plates, panels." }
+    ],
+    "motion": [
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The one landing entrance: fragments settle, record rises." },
+      { "name": "control", "value": "0.16s ease", "purpose": "Buttons, fields, links." }
+    ],
+    "breakpoints": [
+      { "name": "hero-stack", "value": "1180px" },
+      { "name": "nav-collapse", "value": "960px" },
+      { "name": "mobile", "value": "720px" },
+      { "name": "narrow", "value": "460px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one saturated action per view.",
+      "html": "<button class=\"ds-btn-primary\">Start free workspace</button>",
+      "css": ".ds-btn-primary{background:#167a58;color:#fff;border:1px solid transparent;border-radius:8px;padding:11px 17px;font:700 12.5px 'DM Sans',sans-serif;cursor:pointer;transition:background-color .16s ease}.ds-btn-primary:hover{background:#126b4d}.ds-btn-primary:focus-visible{outline:3px solid rgba(79,201,156,.55);outline-offset:2px}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary action beside a primary.",
+      "html": "<a class=\"ds-btn-quiet\" href=\"#\">Explore the live demo</a>",
+      "css": ".ds-btn-quiet{display:inline-flex;align-items:center;border:1px solid rgba(228,233,241,.22);border-radius:8px;padding:9px 16px;color:#e4e9f1;text-decoration:none;font:600 12px 'DM Sans',sans-serif}.ds-btn-quiet:hover{border-color:#4fc99c;color:#7ddbb4}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Labelled input in the shared signup and workspace forms.",
+      "html": "<label class=\"ds-field\"><span>Work email</span><input type=\"email\" placeholder=\"you@company.com\"></label>",
+      "css": ".ds-field{display:block}.ds-field>span{display:block;font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#98a6b8;margin-bottom:6px}.ds-field input{width:100%;height:42px;border:1px solid rgba(228,233,241,.22);border-radius:8px;background:#101a27;color:#e4e9f1;padding:0 12px;font:500 13px 'DM Sans',sans-serif}.ds-field input:focus{outline:none;border-color:#4fc99c;box-shadow:0 0 0 3px rgba(79,201,156,.16)}"
+    },
+    {
+      "name": "Record Card",
+      "kind": "card",
+      "refersTo": "record-card",
+      "description": "The signature procurement record with facts and an approval chain.",
+      "html": "<article class=\"ds-record\"><header><small>Purchase request</small><b>PR-1042 · Reinforcement steel T12</b><span class=\"ds-pill\">Approved</span></header><dl><div><dt>Project</dt><dd>Lagos Tower</dd></div><div><dt>Budget</dt><dd>₦48,000,000</dd></div></dl></article>",
+      "css": ".ds-record{background:#16202e;border:1px solid rgba(228,233,241,.13);border-radius:14px;padding:20px 22px;color:#e4e9f1;box-shadow:0 30px 80px rgba(0,0,0,.45)}.ds-record header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.ds-record small{display:block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8595a9}.ds-record b{font:700 15px/1.4 'Manrope',sans-serif;color:#f4f7fb}.ds-record dl{display:grid;grid-template-columns:1fr 1fr;gap:11px 16px;border-top:1px solid rgba(228,233,241,.08);margin:14px 0 0;padding:14px 0 0}.ds-record dt{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:#8595a9}.ds-record dd{margin:0;font-size:12px;font-weight:600}.ds-pill{background:#122a20;color:#7ddbb4;border-radius:20px;padding:3px 8px;font-size:11px;font-weight:700}"
+    },
+    {
+      "name": "Chain Row",
+      "kind": "custom",
+      "description": "A workflow step in the landing ledger: index, icons8 glyph, copy and a state chip.",
+      "html": "<div class=\"ds-chain-row\"><span class=\"ds-chain-index\">01</span><div class=\"ds-chain-body\"><h3>Request</h3><p>A message becomes a structured record you review.</p></div><span class=\"ds-chain-chip\">AI reads · you confirm</span></div>",
+      "css": ".ds-chain-row{display:grid;grid-template-columns:38px minmax(0,1fr) 172px;gap:18px;align-items:center;padding:20px 0;border-top:1px solid rgba(228,233,241,.13)}.ds-chain-index{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#8595a9}.ds-chain-body h3{margin:0 0 3px;font:700 15px 'Manrope',sans-serif;color:#f4f7fb}.ds-chain-body p{margin:0;color:#98a6b8;font-size:13px;line-height:1.55}.ds-chain-chip{justify-self:end;font-size:11px;font-weight:600;color:#98a6b8;border:1px solid rgba(228,233,241,.13);border-radius:20px;padding:4px 10px;white-space:nowrap}"
+    },
+    {
+      "name": "Theme Toggle",
+      "kind": "button",
+      "description": "Sun/moon control available on every public and workspace surface.",
+      "html": "<button class=\"ds-toggle\" aria-label=\"Switch color theme\"><svg viewBox=\"0 0 24 24\"><path d=\"M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z\"/></svg></button>",
+      "css": ".ds-toggle{width:34px;height:34px;border:1px solid rgba(228,233,241,.13);border-radius:8px;background:transparent;color:#98a6b8;display:inline-grid;place-items:center;cursor:pointer}.ds-toggle svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.ds-toggle:hover{color:#f4f7fb;border-color:rgba(228,233,241,.22)}"
+    },
+    {
+      "name": "Tariff Row",
+      "kind": "custom",
+      "description": "One plan in the pricing ledger.",
+      "html": "<div class=\"ds-tariff\"><div><h3>Professional</h3><p>For growing finance and operations teams.</p></div><ul><li>PO approval workflows</li><li>Audit history</li></ul><div class=\"ds-price\"><b>₦75,000</b><span>$59 / month</span></div><a href=\"#\" class=\"ds-tariff-cta\">Start</a></div>",
+      "css": ".ds-tariff{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.5fr) 165px 86px;gap:28px;align-items:center;padding:24px 14px;border-top:1px solid rgba(228,233,241,.13)}.ds-tariff h3{margin:0 0 3px;font:700 16px 'Manrope',sans-serif;color:#f4f7fb}.ds-tariff p{margin:0;color:#98a6b8;font-size:12.5px}.ds-tariff ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12.5px;color:#98a6b8}.ds-price{text-align:right}.ds-price b{display:block;font:800 19px 'Manrope',sans-serif;color:#f4f7fb}.ds-price span{font-size:12px;color:#98a6b8}.ds-tariff-cta{justify-self:end;width:86px;text-align:center;border:1px solid rgba(228,233,241,.22);border-radius:8px;padding:9px 0;font:700 11.5px 'DM Sans',sans-serif;color:#e4e9f1;text-decoration:none}.ds-tariff-cta:hover{border-color:#4fc99c;color:#7ddbb4}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Procurement Record",
+    "overview": "ProcureAI looks like the working record of an industrial procurement team: a navy operations ledger with a green pen. The interface is dense with real codes, budgets, approval steps and supplier names, but it is arranged with editorial calm, so a buyer or project lead can find the next decision without hunting. Marketing surfaces inherit the same discipline: the landing page is a record resolving from a messy WhatsApp message into an accountable chain, not a SaaS pitch with cards.",
+    "keyCharacteristics": [
+      "Deep navy ground with elevated surfaces; elevation is tonal, not shadow-heavy.",
+      "One green accent family, desaturated on dark, deepened on light.",
+      "Off-white ink on dark (never pure white), navy ink on light.",
+      "Hairline borders and tabular registers over rounded card walls.",
+      "Manrope display against DM Sans body; micro labels are tracked uppercase at 11px minimum."
+    ],
+    "rules": [
+      { "name": "The Two-Register Rule", "body": "A surface belongs to dark or light and never borrows the other's ink: no pure-white heading on the light ground, no navy text on the dark ground.", "section": "colors" },
+      { "name": "The Green Does Work Rule", "body": "Green marks state, action or emphasis only. It is never a background wash for decoration.", "section": "colors" },
+      { "name": "The No-Glow Rule", "body": "No colored halos or chromatic blurred shadows. If a shadow is visible as a color, it is wrong.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep body text at or above 4.5:1 contrast and functional text at 11px or larger.",
+      "Do use off-white #e4e9f1 for dark-theme text and navy #182438 for light.",
+      "Do show real product UI and real numbers; label any authored sample data as synthetic.",
+      "Do keep one green action per view and let navy carry the rest.",
+      "Do prefer hairline registers and definition grids over nested cards."
+    ],
+    "donts": [
+      "Don't introduce a second accent hue or a gradient headline.",
+      "Don't add colored glows, glass decoration, or hard offset shadows.",
+      "Don't use pure white as dark-theme body text or pure black as a ground.",
+      "Don't imply AI approves, awards or decides procurement; people approve.",
+      "Don't publish customer logos, testimonials or savings claims that do not exist."
+    ]
+  }
+}

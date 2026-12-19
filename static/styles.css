@@ -950,3 +950,5 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 .register-load-more td { text-align: center; padding: 16px; }
 .register-load-more .btn { min-height: 42px; white-space: nowrap; }
 .register-load-more-cards { grid-column: 1 / -1; display: flex; justify-content: center; padding: 12px 0 4px; }
+
+.login-demo-hint{margin:8px 0 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;background:var(--bg);color:var(--muted);font-size:11px;line-height:1.5}.login-demo-hint b{color:var(--ink)}

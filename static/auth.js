@@ -10,6 +10,8 @@
   const loginSwitch = document.getElementById("loginSwitch");
   const showRegisterBtn = document.getElementById("showRegisterBtn");
   const backToLoginBtn = document.getElementById("backToLoginBtn");
+  const initialParams = new URLSearchParams(window.location.search);
+  const signInIntent = initialParams.has("signin") || initialParams.get("demo") === "1";
   let currentSession = null;
 
   const showRegisterPanel = show => {
@@ -54,11 +56,18 @@
     window.scrollTo(0, 0);
   };
   const onboardingSeenKey = () => "procureai:onboarding-seen:" + (currentSession?.tenant_id || "default");
+  // The landing page is the public front door: signed-out visitors without an
+  // explicit sign-in intent are sent there instead of seeing the login screen.
+  const handleSignedOut = () => {
+    if (!signInIntent) { window.location.replace("/welcome"); return false; }
+    showLogin();
+    return false;
+  };
   const loadWorkspace = async () => {
     const response = await fetch("/api/auth/me", {credentials:"same-origin",cache:"no-store"});
-    if (!response.ok) { showLogin(); return false; }
+    if (!response.ok) { return handleSignedOut(); }
     const session = await response.json();
-    if (!session?.authenticated) { showLogin(); return false; }
+    if (!session?.authenticated) { return handleSignedOut(); }
     currentSession = session;
     let seen = false;
     try { seen = window.localStorage.getItem(onboardingSeenKey()) === "1"; } catch (error) { seen = false; }
@@ -84,6 +93,12 @@
     }
   };
   window.procureaiShowLogin = showLogin;
+  if (initialParams.get("demo") === "1") {
+    const demoUser = document.getElementById("loginUsername");
+    if (demoUser && !demoUser.value) demoUser.value = "admin";
+    const demoHint = document.getElementById("loginDemoHint");
+    if (demoHint) demoHint.hidden = false;
+  }
   document.getElementById("enterWorkspaceBtn")?.addEventListener("click", enterWorkspace);
   document.getElementById("topEnterWorkspaceBtn")?.addEventListener("click", enterWorkspace);
   document.getElementById("workspaceHomeBtn")?.addEventListener("click", () => {

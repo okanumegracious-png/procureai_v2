@@ -29,7 +29,7 @@
   <link rel="preload" as="style" href="https://use.hugeicons.com/font/icons.css" onload="this.onload=null;this.rel='stylesheet'">
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link rel="stylesheet" href="https://use.hugeicons.com/font/icons.css"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"></noscript>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214-mobile-latency">
+  <link rel="stylesheet" href="/static/styles.css?v=20261219-landing">
   <link rel="stylesheet" href="/static/d3motion.css?v=20261214-d3motion">
   <link rel="stylesheet" href="/static/dark-mode.css?v=20261216-dark-mode">
 </head>
@@ -45,6 +45,7 @@
     <label>Username<input id="loginUsername" name="username" autocomplete="username" required></label>
     <label>Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label>
     <p class="login-error" id="loginError" role="alert"></p>
+    <p class="login-demo-hint" id="loginDemoHint" hidden>Demo workspace &middot; username <b>admin</b> &middot; password <b>gracious</b></p>
     <button class="btn btn-primary login-submit" type="submit">Sign in securely</button>
   </form>
   <form class="login-card login-magic-card" id="magicLoginForm">
@@ -78,47 +79,8 @@
       <div class="onboarding-session"><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button type="button" class="btn btn-primary onboarding-enter-top" id="topEnterWorkspaceBtn">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
     </header>
 
-    <section class="onboarding-hero">
-      <div class="onboarding-hero-copy">
-        <span class="onboarding-kicker">A BETTER WAY TO RUN PROCUREMENT</span>
-        <h1>Good procurement is more than buying.</h1>
-        <p>It is the work of understanding a need, finding the right source, testing the offer and making a decision you can stand behind.</p>
-        <div class="onboarding-hero-rule"><span></span><small>From requirement to accountable decision</small></div>
-      </div>
-      <div class="onboarding-hero-note">
-        <span class="onboarding-note-index">THE PROCUREAI PRINCIPLE</span>
-        <p>AI helps organise the work. Evidence supports the recommendation. People remain responsible for approval.</p>
-      </div>
-    </section>
-
-    <section class="onboarding-learning">
-      <article class="onboarding-editorial-card">
-        <span class="onboarding-section-index">01 / THE DISCIPLINE</span>
-        <h2>What is procurement?</h2>
-        <p>Procurement is the structured process an organisation uses to obtain the goods, services and works it needs. It starts before a supplier is contacted and continues through evaluation, approval, ordering and delivery.</p>
-        <p>Good procurement balances specification, quality, price, timing, risk and value—not simply the lowest quotation.</p>
-      </article>
-      <article class="onboarding-editorial-card">
-        <span class="onboarding-section-index">02 / THE REASON</span>
-        <h2>Why ProcureAI was created</h2>
-        <p>Procurement information often lives in disconnected spreadsheets, email threads, WhatsApp messages and paper records. Requirements get repeated, quotations are difficult to compare, and decisions become harder to trace.</p>
-        <p>ProcureAI brings those steps into one working record, so teams can see what was requested, who quoted, how offers compare and who approved the next action.</p>
-      </article>
-    </section>
-
-    <section class="onboarding-process">
-      <div class="onboarding-process-heading"><span class="onboarding-section-index">03 / THE WORKFLOW</span><h2>One connected procurement process.</h2><p>Each stage builds on the information captured before it.</p></div>
-      <div class="onboarding-steps">
-        <div><b>01</b><strong>Define the need</strong><span>Purchase requests, BOQs and technical requirements.</span></div>
-        <div><b>02</b><strong>Source suppliers</strong><span>Identify, review and invite suitable suppliers.</span></div>
-        <div><b>03</b><strong>Receive quotations</strong><span>Collect offers and structure supplier responses.</span></div>
-        <div><b>04</b><strong>Evaluate offers</strong><span>Compare technical fit, landed cost and delivery.</span></div>
-        <div><b>05</b><strong>Approve and order</strong><span>Keep human approval and purchase records clear.</span></div>
-      </div>
-    </section>
-
-    <section class="onboarding-workspace-area">
-      <div class="onboarding-workspace-intro"><span class="onboarding-section-index">04 / YOUR WORKSPACE</span><h2>Your company workspace.</h2><p>This is the dedicated ProcureAI workspace for your organisation.</p></div>
+    <section class="onboarding-workspace-area onboarding-workspace-only">
+      <div class="onboarding-workspace-intro"><h2>Your company workspace.</h2><p>This is the dedicated ProcureAI workspace for your organisation.</p></div>
       <div class="onboarding-workspace-grid">
         <article class="workspace-choice workspace-choice-existing">
           <span class="workspace-choice-label">YOUR ORGANISATION</span>
@@ -433,6 +395,6 @@
 <script src="/static/theme.js?v=20261216-dark-mode"></script>
 <script src="/static/app.js?v=20261214-mobile-latency"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
-<script src="/static/auth.js?v=20261214-mobile-latency"></script>
+<script src="/static/auth.js?v=20261219-landing"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>
