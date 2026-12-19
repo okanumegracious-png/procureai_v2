@@ -1,6 +1,6 @@
 # ProcureAI — Procurement & Project Operations Platform
 
-**Production:** https://procureaiv2-production.up.railway.app/
+**Production:** https://procureaiv2-production.up.railway.app/welcome
 
 ProcureAI manages procurement from project intake and purchase requests through supplier sourcing, quotation capture, bid evaluation, purchase-order approval, invoicing, delivery tracking and job completion reporting.
 
