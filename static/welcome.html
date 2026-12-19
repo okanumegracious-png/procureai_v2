@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/welcome.css?v=20261219-logo">
+  <link rel="stylesheet" href="/static/welcome.css?v=20261219-scroll-reveal">
 </head>
 <body>
   <header class="site-head">
@@ -126,48 +126,48 @@
     <!-- The chain, step by step -->
     <section class="section workflow" id="workflow" aria-labelledby="workflowTitle">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <h2 id="workflowTitle">One record, from first message to final invoice.</h2>
           <p>Each step keeps what the step before it established. Nothing is retyped, and no approval gets lost between email threads.</p>
         </div>
         <ol class="chain-list">
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="100">
             <span class="chain-index">01</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/request.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>Request</h3><p>A WhatsApp message, email or BOQ becomes a structured purchase request. ProcureAI reads it; you review every field before it is saved.</p></div>
             <span class="chain-chip">AI reads · you confirm</span>
           </li>
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="200">
             <span class="chain-index">02</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/approval.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>Approval</h3><p>The request is checked against the project it belongs to and the budget it draws from, before anyone buys.</p></div>
             <span class="chain-chip">Project-linked</span>
           </li>
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="300">
             <span class="chain-index">03</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/rfq.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>RFQ</h3><p>Verified suppliers are invited by formal email, with the request attached and the supplier portal ready for their response.</p></div>
             <span class="chain-chip">Supplier portal</span>
           </li>
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="0">
             <span class="chain-index">04</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/quote.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>Quotations</h3><p>Supplier replies are captured as quotes, even when the pricing arrives as an informal WhatsApp message rather than a PDF.</p></div>
             <span class="chain-chip">Structured quotes</span>
           </li>
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="100">
             <span class="chain-index">05</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/compare.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>Comparison</h3><p>Offers are compared on price, delivery, technical fit and supplier record. The arithmetic stays visible and repeatable.</p></div>
             <span class="chain-chip">Traceable math</span>
           </li>
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="200">
             <span class="chain-index">06</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/po.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>Purchase order</h3><p>A PO is proposed from the chosen quotation and waits for a human decision. Nothing is awarded by the software alone.</p></div>
             <span class="chain-chip">People approve</span>
           </li>
-          <li class="chain-row">
+          <li class="chain-row reveal" data-delay="300">
             <span class="chain-index">07</span>
             <span class="chain-icon" style="--icon:url('/static/landing/icons/delivery.png')" aria-hidden="true"></span>
             <div class="chain-body"><h3>Invoice &amp; delivery</h3><p>Invoices inherit the approved PO. Delivery evidence and job-completion reports close the record with an audit trail.</p></div>
@@ -180,20 +180,20 @@
     <!-- Real product screens -->
     <section class="section product" id="product" aria-labelledby="productTitle">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <h2 id="productTitle">The workspace, not a promise.</h2>
           <p>Real screens from the ProcureAI workspace, shown in dark mode. Every figure below is committed to a record you can open.</p>
         </div>
-        <figure class="plate plate-wide">
+        <figure class="plate plate-wide reveal">
           <div class="plate-frame"><img src="/static/landing/screens/overview.jpg" alt="ProcureAI operations overview with metric cards, the recent request register and top suppliers." loading="lazy" width="1425" height="901"></div>
           <figcaption><b>The operations overview</b><span>Requests, suppliers, approvals and approved spend against budget in one register.</span></figcaption>
         </figure>
         <div class="plate-row">
-          <figure class="plate">
+          <figure class="plate reveal">
             <div class="plate-frame"><img src="/static/landing/screens/quote-detail.jpg" alt="ProcureAI quotation record with landed cost, price breakdown, supplier information and delivery terms." loading="lazy" width="1441" height="901"></div>
             <figcaption><b>Every quotation, itemised</b><span>Landed cost, freight, tax, technical review and payment terms on one record.</span></figcaption>
           </figure>
-          <figure class="plate">
+          <figure class="plate reveal">
             <div class="plate-frame"><img src="/static/landing/screens/project.jpg" alt="Project workspace showing budget, progress, purchase requests and linked quotations." loading="lazy" width="1425" height="901"></div>
             <figcaption><b>Projects with the money attached</b><span>Every request, quote and PO stays linked to its project and budget.</span></figcaption>
           </figure>
@@ -204,12 +204,12 @@
     <!-- Pricing as a tariff ledger, not a card wall -->
     <section class="section pricing" id="pricing" aria-labelledby="pricingTitle">
       <div class="wrap">
-        <div class="section-head">
+        <div class="section-head reveal">
           <h2 id="pricingTitle">Priced for the team doing the work.</h2>
           <p>Monthly per workspace. Every new workspace starts with a 14-day Professional trial.</p>
         </div>
         <div class="tariff">
-          <article class="tariff-row">
+          <article class="tariff-row reveal" data-delay="100">
             <div class="tariff-id"><h3>Starter</h3><p>For small teams getting procurement under control.</p></div>
             <ul class="tariff-features">
               <li>Invoice records tied to purchase orders</li>
@@ -220,7 +220,7 @@
             <div class="tariff-price"><b>₦25,000</b><span>$19 / month</span></div>
             <a class="btn btn-quiet" href="#start">Start</a>
           </article>
-          <article class="tariff-row tariff-featured">
+          <article class="tariff-row tariff-featured reveal" data-delay="200">
             <div class="tariff-id"><h3>Professional <span class="tag">Trial</span></h3><p>For growing finance and operations teams.</p></div>
             <ul class="tariff-features">
               <li>Everything in Starter</li>
@@ -231,7 +231,7 @@
             <div class="tariff-price"><b>₦75,000</b><span>$59 / month</span></div>
             <a class="btn btn-quiet" href="#start">Start</a>
           </article>
-          <article class="tariff-row">
+          <article class="tariff-row reveal" data-delay="300">
             <div class="tariff-id"><h3>Accounting Firm</h3><p>For outsourced finance teams managing multiple clients.</p></div>
             <ul class="tariff-features">
               <li>Central client management</li>
@@ -242,7 +242,7 @@
             <div class="tariff-price"><b>₦150,000</b><span>$129 / month</span></div>
             <a class="btn btn-quiet" href="#start">Start</a>
           </article>
-          <article class="tariff-row">
+          <article class="tariff-row reveal" data-delay="400">
             <div class="tariff-id"><h3>Enterprise</h3><p>Custom controls, volume and integrations.</p></div>
             <ul class="tariff-features">
               <li>Custom approval hierarchies</li>
@@ -260,13 +260,13 @@
 
     <!-- Closing action -->
     <section class="section start" id="start" aria-labelledby="startTitle">
-      <div class="wrap start-grid">
+      <div class="wrap start-grid reveal">
         <div>
           <h2 id="startTitle">Start with the request you already have.</h2>
           <p>Create a workspace, verify your email and bring your first purchase request in. The Professional trial runs 14 days.</p>
           <p class="start-alt">Prefer to look first? <a href="/?demo=1">Explore the live demo</a> or <a href="/?signin=1">sign in</a>.</p>
         </div>
-        <form class="signup signup-panel" id="startSignup" novalidate>
+        <form class="signup signup-panel reveal" id="startSignup" novalidate>
           <label class="field"><span>Work email</span><input type="email" name="email" autocomplete="email" placeholder="you@company.com" required></label>
           <label class="field"><span>Company</span><input type="text" name="company_name" autocomplete="organization" placeholder="Acme Industrial Ltd" minlength="2" maxlength="200" required></label>
           <button class="btn btn-primary" type="submit">Start free workspace</button>
@@ -300,6 +300,6 @@
   </footer>
 
   <script src="/static/theme.js?v=20261218-login-logo-fix"></script>
-  <script src="/static/welcome.js?v=20261219-landing"></script>
+  <script src="/static/welcome.js?v=20261219-scroll-reveal"></script>
 </body>
 </html>
