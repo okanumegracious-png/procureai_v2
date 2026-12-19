@@ -1,8 +1,8 @@
-const CACHE_NAME = "procureai-shell-v35-landing-root";
+const CACHE_NAME = "procureai-shell-v36-nav-logo";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
-  "/static/styles.css?v=20261219-landing",
+  "/static/styles.css?v=20261219-nav-logo",
   "/static/d3motion.css?v=20261214-d3motion",
   "/static/dark-mode.css?v=20261216-dark-mode",
   "/static/theme.js?v=20261218-login-logo-fix",
