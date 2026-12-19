@@ -3,6 +3,35 @@
 (() => {
   "use strict";
 
+
+  // One-time scroll reveals for meaningful landing-page content groups.
+  const revealElements = document.querySelectorAll(".reveal");
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (reduceMotion || !("IntersectionObserver" in window)) {
+    revealElements.forEach(element => element.classList.add("is-visible"));
+  } else {
+    revealElements.forEach(element => {
+      const delay = Number.parseInt(element.dataset.delay || "0", 10);
+      element.style.setProperty(
+        "--reveal-delay",
+        `${Number.isFinite(delay) ? Math.max(0, delay) : 0}ms`
+      );
+    });
+
+    const revealObserver = new IntersectionObserver((entries, observer) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15 });
+
+    revealElements.forEach(element => revealObserver.observe(element));
+  }
+
   const setStatus = (form, message, tone) => {
     const status = form.querySelector(".form-status");
     if (!status) return;
