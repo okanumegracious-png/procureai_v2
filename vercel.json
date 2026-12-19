@@ -1,6 +1,7 @@
 {
   "version": 2,
   "outputDirectory": "static",
+  "cleanUrls": true,
   "rewrites": [
     {
       "source": "/api/:path*",
