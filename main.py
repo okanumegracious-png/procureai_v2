@@ -51,6 +51,7 @@ from mlops.api import router as mlops_router
 from mlops.customer_data import router as customer_data_router
 from billing import (router as billing_router, init_billing_store, create_trial_in_transaction,
                     consume_invoice_credit, release_invoice_credit)
+from procurement_lifecycle import router as procurement_lifecycle_router, init_lifecycle_store
 
 API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -69,6 +70,7 @@ app.include_router(supplier_portal_router)
 app.include_router(billing_router)
 app.include_router(mlops_router)
 app.include_router(customer_data_router)
+app.include_router(procurement_lifecycle_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
 SESSION_COOKIE = "procureai_session"
 CSRF_COOKIE = "procureai_csrf"
@@ -539,6 +541,7 @@ def _initialize_workspace_database(path: Path, profile: dict) -> None:
     try:
         dashboard_module.init_db()
         init_store()
+        init_lifecycle_store()
         # Ensure the agentic intake table exists in this company's own database.
         SQLiteRequestStore()
         # These are the application-level relationship and audit tables normally
@@ -686,6 +689,7 @@ async def verify_api_key(api_key: Optional[str] = Security(api_key_header)):
 def startup():
     dashboard_module.init_db()
     init_store()
+    init_lifecycle_store()
     _init_auth_store()
     init_billing_store()
     if os.getenv("PROCUREAI_AUTO_BACKUP", "true").strip().lower() in ("1", "true", "yes", "on"):
@@ -2869,6 +2873,7 @@ def restore_database_backup(filename: str, payload: dict, request: Request):
         # Bring older snapshots forward to the current safe schema. The retired fixture reset is non-destructive.
         dashboard_module.init_db()
         init_store()
+        init_lifecycle_store()
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except (OSError, sqlite3.Error, RuntimeError) as exc:
