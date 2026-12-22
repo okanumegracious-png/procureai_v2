@@ -58,21 +58,19 @@ EXPECTED_API_KEY = os.getenv("PROCUREAI_WEBHOOK_SECRET", "").strip()
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="ProcureAI Unified API", version="3.0.0")
+app = FastAPI(title="ProcureAI Unified API", version="3.0.0", debug=False)
 app.include_router(supplier_portal_router)
 app.include_router(billing_router)
 app.include_router(mlops_router)
 app.include_router(customer_data_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
-VERCEL_ORIGIN_RE = r"https://[a-z0-9-]+\.vercel\.app"
 SESSION_COOKIE = "procureai_session"
 CSRF_COOKIE = "procureai_csrf"
 SESSION_TTL_SECONDS = 12 * 60 * 60
-COOKIE_SECURE = os.getenv("PROCUREAI_COOKIE_SECURE", "true").lower() == "true"
+COOKIE_SECURE = (os.getenv("RAILWAY_ENVIRONMENT", "").strip().lower() == "production" or os.getenv("PROCUREAI_COOKIE_SECURE", "true").strip().lower() == "true")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_origin_regex=VERCEL_ORIGIN_RE,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", API_KEY_NAME, "X-CSRF-Token"],
@@ -579,7 +577,7 @@ def _origin_allowed(origin: str | None) -> bool:
     if not origin:
         return True
     normalized = origin.rstrip("/")
-    return normalized in allowed_origins or bool(re.fullmatch(VERCEL_ORIGIN_RE, normalized))
+    return normalized in allowed_origins
 
 @app.middleware("http")
 async def require_browser_session(request: Request, call_next):
@@ -656,10 +654,24 @@ async def require_browser_session(request: Request, call_next):
             reset_database_path(tenant_context)
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Apply baseline browser security headers to every response, including auth failures."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    if request.url.scheme == "https" or forwarded_proto == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
 async def verify_api_key(api_key: Optional[str] = Security(api_key_header)):
     if not EXPECTED_API_KEY:
         raise HTTPException(status_code=503, detail="Server authentication is not configured")
-    if not api_key or api_key != EXPECTED_API_KEY:
+    if not api_key or not hmac.compare_digest(api_key, EXPECTED_API_KEY):
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
 
