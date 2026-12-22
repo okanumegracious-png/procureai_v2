@@ -121,6 +121,7 @@
       <button class="nav-item" data-page="suppliers"><span><i class="hgi-stroke hgi-users" aria-hidden="true"></i></span> Suppliers</button>
       <button class="nav-item" data-page="quotes"><span><i class="hgi-stroke hgi-arrow-left-right" aria-hidden="true"></i></span> RFQs & quotations</button>
       <button class="nav-item" data-page="analysis"><span><i class="hgi-stroke hgi-analytics-01" aria-hidden="true"></i></span> Bid analysis</button>
+      <button class="nav-item" data-page="lifecycle"><span><i class="hgi-stroke hgi-route" aria-hidden="true"></i></span> Procurement lifecycle</button>
       <button class="nav-item" data-page="orders"><span><i class="hgi-stroke hgi-shopping-bag-01" aria-hidden="true"></i></span> Purchase orders <i id="approvalCount">0</i></button>
       <button class="nav-item" data-page="invoices"><span><i class="hgi-stroke hgi-file-text" aria-hidden="true"></i></span> Invoices</button>
       <a class="nav-item" href="/billing"><span><i class="hgi-stroke hgi-credit-card" aria-hidden="true"></i></span> Billing & plan</a>
@@ -220,6 +221,12 @@
       <div class="page-heading"><div><div class="eyebrow">DECISION INTELLIGENCE</div><h1>Bid analysis</h1><p class="subheading">Compare landed cost, delivery and supplier reliability before award.</p></div></div>
       <section class="panel analysis-picker"><div><label for="analysisRequest">Select a purchase request</label><select id="analysisRequest"></select></div><button class="btn btn-primary" id="runAnalysis">Analyse quotations <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button></section>
       <div id="analysisResult" class="analysis-result"><div class="empty-state"><span><i class="hgi-stroke hgi-analytics-01" aria-hidden="true"></i></span><h3>Ready to compare offers</h3><p>Select a purchase request and run the analysis to see a cost breakdown and supplier recommendation.</p></div></div>
+    </section>
+
+    <section class="page" id="page-lifecycle">
+      <div class="page-heading"><div><div class="eyebrow">END-TO-END PROCUREMENT</div><h1>Procurement lifecycle</h1><p class="subheading">Compare offers, document awards, receive goods and reconcile supplier invoices against accepted deliveries.</p></div><button class="btn btn-ghost" id="lifecycleRefresh" type="button">Refresh record</button></div>
+      <section class="panel lifecycle-selector"><div><label for="lifecycleRequest">Purchase request</label><select id="lifecycleRequest"><option value="">Loading…</option></select></div><div class="lifecycle-selector-note"><b>One traceable record</b><span>Source request · supplier offers · buyer decisions · receipts · invoice checks</span></div></section>
+      <div id="lifecycleWorkspace" class="lifecycle-workspace"><div class="empty-state"><h3>Select a purchase request</h3><p>Its quotations, purchase orders, receipts, invoices and history appear here.</p></div></div>
     </section>
 
     <section class="page" id="page-intelligence">
@@ -411,7 +418,7 @@
 </div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/theme.js?v=20261218-login-logo-fix"></script>
-<script src="/static/app.js?v=20261214-mobile-latency"></script>
+<script src="/static/app.js?v=20261223-procurement-lifecycle-ui"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
 <script src="/static/auth.js?v=20261222-demo-credential-removal"></script>
 <script src="/static/first-procurement.js?v=20261218-onboarding"></script>

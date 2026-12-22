@@ -61,6 +61,14 @@ def init_lifecycle_store():
           received_quantity REAL NOT NULL, accepted_quantity REAL NOT NULL, po_value REAL NOT NULL,
           received_value REAL NOT NULL, invoice_value REAL NOT NULL, amount_variance REAL NOT NULL,
           status TEXT NOT NULL, details_json TEXT NOT NULL, reviewed_by TEXT NOT NULL, reviewed_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS supplier_invoice_approvals(
+          supplier_invoice_id INTEGER PRIMARY KEY REFERENCES supplier_invoices(id) ON DELETE CASCADE,
+          order_id INTEGER NOT NULL REFERENCES orders(id),
+          status TEXT NOT NULL CHECK(status IN ('approved','held','paid')),
+          approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT,
+          paid_by TEXT NOT NULL DEFAULT '', paid_at TEXT,
+          note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS procurement_lifecycle_events(
           id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL REFERENCES requests(id),
           entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, event_type TEXT NOT NULL,
@@ -382,8 +390,8 @@ def get_reconciliation(order_id:int):
         for x in db.execute("SELECT * FROM goods_receipts WHERE order_id=? ORDER BY delivery_date,id",(order_id,)).fetchall():
             item=dict(x);item["evidence"]=[dict(e) for e in db.execute("SELECT id,original_filename,content_type,size_bytes,sha256 FROM receipt_evidence WHERE receipt_id=?",(x["id"],)).fetchall()];receipts.append(item)
         invoices=[]
-        for x in db.execute("""SELECT i.*,m.status match_status,m.received_value,m.amount_variance,m.details_json
-          FROM supplier_invoices i LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id WHERE i.order_id=? ORDER BY i.id""",(order_id,)).fetchall():
+        for x in db.execute("""SELECT i.*,m.status match_status,m.received_value,m.amount_variance,m.details_json,a.status payment_status
+          FROM supplier_invoices i LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id LEFT JOIN supplier_invoice_approvals a ON a.supplier_invoice_id=i.id WHERE i.order_id=? ORDER BY i.id""",(order_id,)).fetchall():
             item=dict(x);item["reconciliation"]=json.loads(item.pop("details_json")) if item.get("details_json") else None;invoices.append(item)
         sums=db.execute("SELECT COALESCE(SUM(quantity_received),0) received,COALESCE(SUM(accepted_quantity),0) accepted FROM goods_receipts WHERE order_id=?",(order_id,)).fetchone()
         return {"purchase_order":dict(o),"receipts":receipts,"supplier_invoices":invoices,
@@ -410,8 +418,8 @@ def get_procurement_record(request_id:int):
             item=dict(o);a=db.execute("SELECT system_json,buyer_rationale FROM award_explanations WHERE order_id=?",(o["id"],)).fetchone()
             item["award_explanation"]=json.loads(a["system_json"]) if a else None;item["buyer_rationale"]=a["buyer_rationale"] if a else ""
             item["receipts"]=[dict(x) for x in db.execute("SELECT id,receipt_number,delivery_date,quantity_received,accepted_quantity,condition,quantity_variance FROM goods_receipts WHERE order_id=?",(o["id"],)).fetchall()]
-            item["invoices"]=[dict(x) for x in db.execute("""SELECT i.id,i.invoice_number,i.invoice_date,i.due_date,i.amount,i.currency,m.status reconciliation_status,m.amount_variance
-              FROM supplier_invoices i LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id WHERE i.order_id=?""",(o["id"],)).fetchall()]
+            item["invoices"]=[dict(x) for x in db.execute("""SELECT i.id,i.invoice_number,i.invoice_date,i.due_date,i.amount,i.currency,m.status reconciliation_status,m.amount_variance,a.status payment_status
+              FROM supplier_invoices i LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id LEFT JOIN supplier_invoice_approvals a ON a.supplier_invoice_id=i.id WHERE i.order_id=?""",(o["id"],)).fetchall()]
             orders.append(item)
         events=[]
         for x in db.execute("SELECT * FROM procurement_lifecycle_events WHERE request_id=? ORDER BY created_at,id",(request_id,)).fetchall():
@@ -419,3 +427,51 @@ def get_procurement_record(request_id:int):
         project=db.execute("""SELECT p.project_id,p.title,p.status FROM project_purchase_requests pr JOIN projects p ON p.project_id=pr.project_id WHERE pr.request_id=?""",(request_id,)).fetchone()
         return {"request":dict(r),"project":dict(project) if project else None,"supplier_invitations":invites,
           "quotations":quotes,"purchase_orders":orders,"lifecycle_events":events}
+
+
+class InvoiceDecisionPayload(BaseModel):
+    action: Literal["approve", "mark_paid", "hold"]
+    note: str = Field(default="", max_length=3000)
+
+@router.post("/api/supplier-invoices/{invoice_id}/decision")
+def decide_supplier_invoice(invoice_id: int, payload: InvoiceDecisionPayload, request: Request):
+    actor = str(getattr(request.state, "auth_user", "") or "Workspace user")
+    stamp = now()
+    with dashboard_module.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        invoice = db.execute("""SELECT i.id,i.order_id,i.status,o.request_id,m.status reconciliation_status
+            FROM supplier_invoices i JOIN orders o ON o.id=i.order_id
+            LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id WHERE i.id=?""", (invoice_id,)).fetchone()
+        if not invoice:
+            raise HTTPException(404, "Supplier invoice not found")
+        current = db.execute("SELECT status FROM supplier_invoice_approvals WHERE supplier_invoice_id=?", (invoice_id,)).fetchone()
+        current_status = current["status"] if current else "not_approved"
+        if payload.action == "approve":
+            if current_status == "paid" or invoice["status"] == "paid":
+                raise HTTPException(409, "A paid invoice cannot be re-approved.")
+            if invoice["reconciliation_status"] != "matched":
+                raise HTTPException(409, "Only a fully matched invoice can be approved for payment.")
+            db.execute("""INSERT INTO supplier_invoice_approvals(supplier_invoice_id,order_id,status,approved_by,approved_at,note,updated_at)
+                VALUES(?,?,'approved',?,?,?,?) ON CONFLICT(supplier_invoice_id) DO UPDATE SET
+                status='approved',approved_by=excluded.approved_by,approved_at=excluded.approved_at,note=excluded.note,updated_at=excluded.updated_at""",
+                (invoice_id, invoice["order_id"], actor, stamp, payload.note.strip(), stamp))
+            event(db, invoice["request_id"], "supplier_invoice", invoice_id, "invoice_approved_for_payment", actor, {"note": payload.note.strip()})
+        elif payload.action == "mark_paid":
+            if current_status != "approved":
+                raise HTTPException(409, "The invoice must be approved for payment before it can be marked paid.")
+            if invoice["reconciliation_status"] != "matched":
+                raise HTTPException(409, "Reconciliation is no longer matched. Re-review before payment.")
+            db.execute("""UPDATE supplier_invoice_approvals SET status='paid',paid_by=?,paid_at=?,note=?,updated_at=?
+                WHERE supplier_invoice_id=? AND status='approved'""", (actor, stamp, payload.note.strip(), stamp, invoice_id))
+            db.execute("UPDATE supplier_invoices SET status='paid' WHERE id=?", (invoice_id,))
+            event(db, invoice["request_id"], "supplier_invoice", invoice_id, "invoice_marked_paid", actor, {"note": payload.note.strip()})
+        else:
+            if current_status == "paid":
+                raise HTTPException(409, "A paid invoice cannot be placed on hold.")
+            db.execute("""INSERT INTO supplier_invoice_approvals(supplier_invoice_id,order_id,status,note,updated_at)
+                VALUES(?,?,'held',?,?) ON CONFLICT(supplier_invoice_id) DO UPDATE SET status='held',note=excluded.note,updated_at=excluded.updated_at""",
+                (invoice_id, invoice["order_id"], payload.note.strip(), stamp))
+            event(db, invoice["request_id"], "supplier_invoice", invoice_id, "invoice_held", actor, {"note": payload.note.strip()})
+    return {"success": True, "supplier_invoice_id": invoice_id,
+        "payment_status": "paid" if payload.action == "mark_paid" else ("approved" if payload.action == "approve" else "held"),
+        "updated_at": stamp}
