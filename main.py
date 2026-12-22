@@ -2607,6 +2607,9 @@ def dashboard_decide_order(order_id: int, payload: DashboardDecisionPayload, req
         db.execute("CREATE TABLE IF NOT EXISTS audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)")
         db.execute("INSERT INTO audit_events(actor,action,entity_type,entity_id,details_json,created_at) VALUES(?,?,?,?,?,?)",
             (getattr(request.state,"auth_user",""), "approve" if payload.action=="approve" else "reject", "purchase_order", str(order_id), json.dumps({"status":status,"note":payload.note}), _now()))
+        db.execute("""INSERT INTO procurement_lifecycle_events(request_id,entity_type,entity_id,event_type,actor,details_json,created_at)
+            VALUES(?,?,?,?,?,?,?)""", (order["request_id"],"purchase_order",str(order_id),"purchase_order_"+status.casefold(),
+            getattr(request.state,"auth_user",""),json.dumps({"status":status,"note":payload.note}),_now()))
     return {"success":True,"status":status}
 
 
