@@ -76,19 +76,19 @@
 <section class="onboarding-screen" id="onboardingScreen" hidden>
   <div class="onboarding-shell">
     <header class="onboarding-topbar">
-      <a class="onboarding-brand onboarding-mark-only" href="#" aria-label="ProcureAI home"><img src="/static/procureai-logo-light.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" alt="ProcureAI logo" width="96" height="96"></a>
-      <div class="onboarding-session"><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button type="button" class="btn btn-primary onboarding-enter-top" id="topEnterWorkspaceBtn">Open workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
+      <a class="onboarding-brand onboarding-mark-only" href="#" aria-label="ProcureAI home"><img src="/static/procureai-logo-light.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" alt="ProcureAI" width="128" height="84"></a>
+      <div class="onboarding-session"><button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false"><svg class="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"/></svg><svg class="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button><button type="button" class="signout-btn" id="onboardingLogoutBtn">Sign out</button></div>
     </header>
 
     <section class="onboarding-workspace-area onboarding-workspace-only">
-      <div class="onboarding-workspace-intro"><h2>Your company workspace.</h2><p>This is the dedicated ProcureAI workspace for your organisation.</p></div>
+      <div class="onboarding-workspace-intro"><span class="onboarding-workspace-kicker">WORKSPACE ACCESS</span><h2>Your procurement workspace.</h2><p>Choose your organisation’s secure workspace to continue.</p></div>
       <div class="onboarding-workspace-grid">
         <article class="workspace-choice workspace-choice-existing">
-          <span class="workspace-choice-label">YOUR ORGANISATION</span>
+          <div class="workspace-choice-heading"><span class="workspace-choice-label">YOUR ORGANISATION</span><span class="workspace-active-status"><span aria-hidden="true"></span> Active workspace</span></div>
           <h3 id="workspaceCompanyName">Your company</h3>
           <p id="workspaceRegistrationNumber" class="workspace-registration-number" hidden></p>
-          <p>Your projects, purchase requests, suppliers and quotations are kept in this company workspace.</p>
-          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter My Workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button>
+          <p class="workspace-choice-description">Your projects, purchase requests, suppliers and quotations are organised here, in one private company workspace.</p>
+          <button type="button" class="btn btn-primary" id="enterWorkspaceBtn">Enter workspace <i class="hgi-stroke hgi-arrow-right-01" aria-hidden="true"></i></button>
         </article>
         <article class="workspace-choice workspace-choice-new" id="adminCreateWorkspaceSection" hidden>
           <span class="workspace-choice-label">NEW COMPANY WORKSPACE</span>
@@ -104,9 +104,9 @@
           </form>
         </article>
       </div>
-      <p class="onboarding-security-note"><span aria-hidden="true">↳</span> Each company receives its own data store. A user can only open a workspace after verifying an email address that has access to it.</p>
+      <p class="onboarding-security-note"><span aria-hidden="true">↳</span> Your organisation’s records stay separate. Only verified, authorised users can enter this workspace.</p>
     </section>
-    <footer class="onboarding-footer"><span>PROCUREAI · INDUSTRIAL PROCUREMENT OPERATIONS</span><span>AI reads. The math calculates. People approve.</span><nav class="footer-legal-links" aria-label="Legal"><a href="/static/legal.html">Terms &amp; Privacy</a></nav></footer>
+    <footer class="onboarding-footer"><div class="onboarding-footer-brand"><strong>ProcureAI</strong><span>Industrial procurement operations</span></div><span class="onboarding-footer-principle">AI reads. The math calculates. People approve.</span><nav class="footer-legal-links" aria-label="Legal"><a href="/static/legal.html">Terms &amp; Privacy</a></nav></footer>
   </div>
 </section>
 
