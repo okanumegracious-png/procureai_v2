@@ -77,6 +77,13 @@ def test_security_headers_are_applied_to_public_and_protected_responses():
         assert protected_response.headers["X-Content-Type-Options"] == "nosniff"
 
 
+def test_api_documentation_is_disabled_by_default():
+    with TestClient(procureai_main.app, base_url="https://testserver") as client:
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+        assert client.get("/openapi.json").status_code == 404
+
+
 def test_login_rejects_unconfigured_vercel_preview_origins():
     with TestClient(procureai_main.app, base_url="https://testserver") as client:
         response = client.post(
