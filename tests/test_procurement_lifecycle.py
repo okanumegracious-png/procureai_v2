@@ -101,3 +101,44 @@ def test_award_rationale_and_record_timeline(lifecycle_client):
     record=c.get(f"/api/requests/{rid}/procurement-record").json()
     assert record["purchase_orders"][0]["award_explanation"] is not None
     assert any(e["event_type"]=="award_rationale_recorded" for e in record["lifecycle_events"])
+
+
+def test_supplier_invoice_requires_match_then_approval_before_payment(lifecycle_client):
+    c=lifecycle_client
+    rid,_,oid=seed()
+    receipt=c.post(f"/api/orders/{oid}/receipts",json={
+        "delivery_date":date.today().isoformat(),"received_by":"Storekeeper",
+        "condition":"intact","quantity_received":10})
+    assert receipt.status_code==201,receipt.text
+    invoice=c.post(f"/api/orders/{oid}/supplier-invoices",json={
+        "invoice_number":"SUP-MATCHED-01","invoice_date":date.today().isoformat(),
+        "due_date":(date.today()+timedelta(days=30)).isoformat(),"amount":1080000,"currency":"NGN"})
+    assert invoice.status_code==201,invoice.text
+    invoice_id=invoice.json()["supplier_invoice_id"]
+    assert invoice.json()["reconciliation"]["status"]=="matched"
+    paid_first=c.post(f"/api/supplier-invoices/{invoice_id}/decision",json={"action":"mark_paid"})
+    assert paid_first.status_code==409
+    approved=c.post(f"/api/supplier-invoices/{invoice_id}/decision",json={"action":"approve","note":"PO, receipt and invoice values verified."})
+    assert approved.status_code==200 and approved.json()["payment_status"]=="approved"
+    paid=c.post(f"/api/supplier-invoices/{invoice_id}/decision",json={"action":"mark_paid","note":"Payment confirmed."})
+    assert paid.status_code==200 and paid.json()["payment_status"]=="paid"
+    with dashboard_module.connect() as db:
+        row=db.execute("SELECT status FROM supplier_invoices WHERE id=?",(invoice_id,)).fetchone()
+        approval=db.execute("SELECT status FROM supplier_invoice_approvals WHERE supplier_invoice_id=?",(invoice_id,)).fetchone()
+    assert row["status"]=="paid" and approval["status"]=="paid"
+
+def test_supplier_invoice_discrepancy_cannot_be_approved(lifecycle_client):
+    c=lifecycle_client
+    _,_,oid=seed()
+    receipt=c.post(f"/api/orders/{oid}/receipts",json={
+        "delivery_date":date.today().isoformat(),"received_by":"Storekeeper",
+        "condition":"intact","quantity_received":4})
+    assert receipt.status_code==201
+    invoice=c.post(f"/api/orders/{oid}/supplier-invoices",json={
+        "invoice_number":"SUP-EXCEPTION-01","invoice_date":date.today().isoformat(),
+        "due_date":(date.today()+timedelta(days=30)).isoformat(),"amount":500000,"currency":"NGN"})
+    assert invoice.status_code==201
+    invoice_id=invoice.json()["supplier_invoice_id"]
+    assert invoice.json()["reconciliation"]["status"] in ("partial_receipt","amount_variance","exception")
+    denied=c.post(f"/api/supplier-invoices/{invoice_id}/decision",json={"action":"approve"})
+    assert denied.status_code==409

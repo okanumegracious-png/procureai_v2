@@ -358,6 +358,8 @@ def reconcile(db,invoice_id,actor):
       reviewed_by=excluded.reviewed_by,reviewed_at=excluded.reviewed_at""",
       (invoice_id,o["id"],ordered,received,accepted,po,expected,amount,variance,status,json.dumps(details,sort_keys=True),actor,stamp))
     db.execute("UPDATE supplier_invoices SET status=? WHERE id=?",("matched" if status=="matched" else "exception",invoice_id))
+    if status!="matched":
+        db.execute("UPDATE supplier_invoice_approvals SET status='held',note='Automatically held because reconciliation changed.',updated_at=? WHERE supplier_invoice_id=? AND status='approved'",(stamp,invoice_id))
     event(db,o["request_id"],"supplier_invoice",invoice_id,"invoice_reconciled",actor,{"status":status,"received_value":expected,"invoice_value":amount,"variance":variance})
     r=db.execute("SELECT * FROM invoice_reconciliations WHERE supplier_invoice_id=?",(invoice_id,)).fetchone()
     out=dict(r);out["details"]=json.loads(out.pop("details_json"));return out
@@ -417,8 +419,12 @@ def get_procurement_record(request_id:int):
             ensure_award_snapshot(db,int(o["id"]))
             item=dict(o);a=db.execute("SELECT system_json,buyer_rationale FROM award_explanations WHERE order_id=?",(o["id"],)).fetchone()
             item["award_explanation"]=json.loads(a["system_json"]) if a else None;item["buyer_rationale"]=a["buyer_rationale"] if a else ""
-            item["receipts"]=[dict(x) for x in db.execute("SELECT id,receipt_number,delivery_date,quantity_received,accepted_quantity,condition,quantity_variance FROM goods_receipts WHERE order_id=?",(o["id"],)).fetchall()]
-            item["invoices"]=[dict(x) for x in db.execute("""SELECT i.id,i.invoice_number,i.invoice_date,i.due_date,i.amount,i.currency,m.status reconciliation_status,m.amount_variance,a.status payment_status
+            item["receipts"]=[]
+            for receipt_row in db.execute("SELECT * FROM goods_receipts WHERE order_id=? ORDER BY delivery_date,id",(o["id"],)).fetchall():
+                receipt_item=dict(receipt_row)
+                receipt_item["evidence"]=[dict(e) for e in db.execute("SELECT id,original_filename,content_type,size_bytes,sha256,uploaded_by,created_at FROM receipt_evidence WHERE receipt_id=? ORDER BY id",(receipt_row["id"],)).fetchall()]
+                item["receipts"].append(receipt_item)
+            item["invoices"]=[dict(x) for x in db.execute("""SELECT i.id,i.invoice_number,i.invoice_date,i.due_date,i.amount,i.currency,m.status reconciliation_status,m.received_value,m.amount_variance,a.status payment_status
               FROM supplier_invoices i LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id LEFT JOIN supplier_invoice_approvals a ON a.supplier_invoice_id=i.id WHERE i.order_id=?""",(o["id"],)).fetchall()]
             orders.append(item)
         events=[]
