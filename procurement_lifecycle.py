@@ -357,7 +357,9 @@ def reconcile(db,invoice_id,actor):
       amount_variance=excluded.amount_variance,status=excluded.status,details_json=excluded.details_json,
       reviewed_by=excluded.reviewed_by,reviewed_at=excluded.reviewed_at""",
       (invoice_id,o["id"],ordered,received,accepted,po,expected,amount,variance,status,json.dumps(details,sort_keys=True),actor,stamp))
-    db.execute("UPDATE supplier_invoices SET status=? WHERE id=?",("matched" if status=="matched" else "exception",invoice_id))
+    current_invoice=db.execute("SELECT status FROM supplier_invoices WHERE id=?",(invoice_id,)).fetchone()
+    if not current_invoice or current_invoice["status"]!="paid":
+        db.execute("UPDATE supplier_invoices SET status=? WHERE id=?",("matched" if status=="matched" else "exception",invoice_id))
     if status!="matched":
         db.execute("UPDATE supplier_invoice_approvals SET status='held',note='Automatically held because reconciliation changed.',updated_at=? WHERE supplier_invoice_id=? AND status='approved'",(stamp,invoice_id))
     event(db,o["request_id"],"supplier_invoice",invoice_id,"invoice_reconciled",actor,{"status":status,"received_value":expected,"invoice_value":amount,"variance":variance})
