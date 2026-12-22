@@ -1385,3 +1385,69 @@ html[data-theme="dark"] .onboarding-topbar .theme-toggle {
     transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
   }
 }
+
+/* Workspace gateway refresh — compact, clear and mobile-first. */
+.onboarding-screen{min-height:100svh;padding:0 28px 24px}
+.onboarding-shell{width:100%;max-width:1120px}
+.onboarding-topbar{min-height:86px;padding:8px 0;gap:16px}
+.onboarding-brand.onboarding-mark-only{display:flex;align-items:center;justify-content:flex-start;min-width:0}
+.onboarding-brand.onboarding-mark-only img{width:132px;height:76px;object-fit:contain}
+.onboarding-session{gap:10px}
+.onboarding-session .icon-btn{width:42px;height:42px;border-radius:11px;font-size:17px}
+.onboarding-session .signout-btn{min-height:42px;padding:0 15px;border-radius:10px;font-size:12px}
+.onboarding-workspace-area{max-width:820px;padding:34px 0 22px}
+.onboarding-workspace-intro{margin-bottom:22px}
+.onboarding-workspace-kicker{display:block;color:#16805e;font-size:10px;font-weight:800;letter-spacing:1.5px}
+.onboarding-workspace-intro h2{margin:9px 0 7px;font-size:clamp(25px,3.2vw,34px);line-height:1.15;letter-spacing:-1px}
+.onboarding-workspace-intro>p{font-size:14px;line-height:1.65}
+.onboarding-workspace-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+.workspace-choice{padding:28px 30px;border-radius:16px;box-shadow:0 12px 34px rgba(18,38,29,.055)}
+.workspace-choice-existing{gap:0}
+.workspace-choice-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.workspace-choice-label{font-size:10px;letter-spacing:1.45px}
+.workspace-active-status{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border:1px solid #cfe9dc;border-radius:999px;background:#eef8f2;color:#176b4e;font-size:11px;font-weight:700}
+.workspace-active-status>span{width:7px;height:7px;border-radius:50%;background:#15966c;box-shadow:0 0 0 3px #15966c1c}
+.workspace-choice-existing h3{margin:18px 0 9px;font-size:clamp(22px,2.5vw,28px);line-height:1.2;letter-spacing:-.7px}
+.workspace-choice>p{max-width:590px;font-size:14px;line-height:1.7}
+.workspace-choice .workspace-registration-number{margin:0 0 8px;color:#16805e;font-size:12px;font-weight:700}
+.workspace-choice .workspace-choice-description{margin-bottom:24px}
+.workspace-choice-existing .btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:52px;margin-top:0;padding:0 22px;border-radius:10px;font-size:13px}
+.workspace-choice-existing .btn i{font-size:17px}
+.onboarding-security-note{display:flex;align-items:flex-start;gap:9px;max-width:760px;margin:17px 0 0;font-size:12px;line-height:1.65}
+.onboarding-security-note span{flex:0 0 auto}
+.onboarding-footer{align-items:center;flex-wrap:wrap;gap:12px 24px;margin-top:8px;padding:20px 0 0;font-size:10px;letter-spacing:.3px}
+.onboarding-footer-brand{display:grid;gap:3px}
+.onboarding-footer-brand strong{color:#53645a;font:800 13px Manrope,sans-serif;letter-spacing:-.2px}
+.onboarding-footer-brand span{color:#89958d;font-size:10px}
+.onboarding-footer-principle{color:#89958d;font-size:10px;letter-spacing:.2px}
+.onboarding-footer .footer-legal-links{margin:0 0 0 auto}
+.onboarding-footer .footer-legal-links a{min-height:40px;padding:0 2px!important;font-size:12px}
+html[data-theme="dark"] .onboarding-workspace-kicker{color:#67c49a}
+html[data-theme="dark"] .workspace-choice{background:#151d18;border-color:#2b3930;box-shadow:0 14px 38px rgba(0,0,0,.16)}
+html[data-theme="dark"] .workspace-active-status{background:#14271e;border-color:#28533e;color:#a5e0c2}
+html[data-theme="dark"] .workspace-active-status>span{background:#51c991;box-shadow:0 0 0 3px #51c99120}
+html[data-theme="dark"] .workspace-choice-existing .btn{box-shadow:0 7px 18px rgba(20,151,105,.18)}
+html[data-theme="dark"] .onboarding-footer-brand strong{color:#dbe5dc}
+html[data-theme="dark"] .onboarding-footer-brand span,
+html[data-theme="dark"] .onboarding-footer-principle{color:#8e9b91}
+html[data-theme="dark"] .onboarding-session .signout-btn{background:#18231c;border-color:#354238;color:#d5ded6}
+@media(max-width:600px){
+ .onboarding-screen{padding:0 18px 20px}
+ .onboarding-topbar{min-height:76px;padding:7px 0}
+ .onboarding-brand.onboarding-mark-only img{width:116px;height:68px}
+ .onboarding-session{gap:8px;flex-wrap:nowrap}
+ .onboarding-session .icon-btn{width:40px;height:40px}
+ .onboarding-session .signout-btn{min-height:40px;padding:0 12px}
+ .onboarding-workspace-area{padding:26px 0 18px}
+ .onboarding-workspace-intro{margin-bottom:18px}
+ .onboarding-workspace-intro h2{font-size:26px}
+ .onboarding-workspace-intro>p{font-size:13px}
+ .workspace-choice{padding:22px 20px;border-radius:14px}
+ .workspace-choice-existing h3{margin-top:16px;font-size:23px}
+ .workspace-choice>p{font-size:13px}
+ .workspace-choice .workspace-choice-description{margin-bottom:20px}
+ .workspace-choice-existing .btn{width:100%;min-height:50px}
+ .onboarding-footer{align-items:flex-start;flex-direction:column;gap:11px;margin-top:6px;padding-top:18px}
+ .onboarding-footer .footer-legal-links{margin:0}
+}
+@media(prefers-reduced-motion:reduce){.workspace-choice,.workspace-choice-existing .btn{transition:none!important}}
