@@ -58,7 +58,13 @@ EXPECTED_API_KEY = os.getenv("PROCUREAI_WEBHOOK_SECRET", "").strip()
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="ProcureAI Unified API", version="3.0.0", debug=False)
+API_DOCS_ENABLED = os.getenv("PROCUREAI_ENABLE_API_DOCS", "false").strip().lower() == "true"
+app = FastAPI(
+    title="ProcureAI Unified API", version="3.0.0", debug=False,
+    docs_url="/docs" if API_DOCS_ENABLED else None,
+    redoc_url="/redoc" if API_DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if API_DOCS_ENABLED else None,
+)
 app.include_router(supplier_portal_router)
 app.include_router(billing_router)
 app.include_router(mlops_router)
