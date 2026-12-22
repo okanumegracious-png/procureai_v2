@@ -51,7 +51,7 @@ def init_lifecycle_store():
         CREATE TABLE IF NOT EXISTS supplier_invoices(
           id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id),
           invoice_number TEXT NOT NULL, invoice_date TEXT NOT NULL, due_date TEXT NOT NULL,
-          amount REAL NOT NULL CHECK(amount>=0), currency TEXT NOT NULL DEFAULT 'NGN',
+          amount REAL NOT NULL CHECK(amount>=0), quantity_billed REAL, currency TEXT NOT NULL DEFAULT 'NGN',
           notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'received'
             CHECK(status IN ('received','matched','exception','paid','void')),
           created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(order_id,invoice_number));
@@ -75,6 +75,9 @@ def init_lifecycle_store():
           actor TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_lifecycle_events_request ON procurement_lifecycle_events(request_id,created_at,id);
         """)
+        invoice_columns={row["name"] for row in db.execute("PRAGMA table_info(supplier_invoices)").fetchall()}
+        if "quantity_billed" not in invoice_columns:
+            db.execute("ALTER TABLE supplier_invoices ADD COLUMN quantity_billed REAL")
         # Preserve historic orders; explicitly label reconstructed explanations as incomplete.
         for o in db.execute("""SELECT o.id,o.quote_id,o.request_id,o.decision_note,o.quantity,
           q.technical_status,q.unit_price,q.freight,q.tax_rate,q.lead_days,q.payment_days,
@@ -114,6 +117,7 @@ class InvoicePayload(BaseModel):
     due_date:date
     amount:float=Field(ge=0,le=1_000_000_000_000)
     currency:str=Field(default="NGN",pattern="^[A-Z]{3}$")
+    quantity_billed:float|None=Field(default=None,gt=0,le=1_000_000_000)
     notes:str=Field(default="",max_length=5000)
 
 def event(db,request_id,entity_type,entity_id,event_type,actor,details):
@@ -336,17 +340,28 @@ def reconcile(db,invoice_id,actor):
     o=db.execute("SELECT o.*,r.id request_id FROM orders o JOIN requests r ON r.id=o.request_id WHERE o.id=?",(i["order_id"],)).fetchone()
     sums=db.execute("SELECT COALESCE(SUM(quantity_received),0) received,COALESCE(SUM(accepted_quantity),0) accepted FROM goods_receipts WHERE order_id=?",(o["id"],)).fetchone()
     ordered=float(o["quantity"]);received=float(sums["received"]);accepted=float(sums["accepted"]);po=float(o["total"])
-    expected=po*accepted/ordered if ordered else 0.0;amount=float(i["amount"]);variance=round(amount-expected,2);tol=max(1.0,round(abs(expected)*.005,2))
+    amount=float(i["amount"]);billed=i["quantity_billed"]
+    if billed is not None:
+        billed=float(billed)
+        prior=db.execute("SELECT COALESCE(SUM(quantity_billed),0) n FROM supplier_invoices WHERE order_id=? AND id<>? AND quantity_billed IS NOT NULL",(o["id"],invoice_id)).fetchone()["n"]
+        cumulative_billed=float(prior)+billed
+        expected=(po/ordered*billed) if ordered else 0.0
+    else:
+        cumulative_billed=None
+        expected=po*accepted/ordered if ordered else 0.0
+    variance=round(amount-expected,2);tol=max(1.0,round(abs(expected)*.005,2))
     if received>ordered or accepted>ordered or (accepted==0 and amount>0):status="exception"
+    elif cumulative_billed is not None and cumulative_billed>accepted+1e-9:status="quantity_variance"
     elif abs(variance)>tol:status="amount_variance"
-    elif accepted<ordered:status="partial_receipt"
-    elif abs(received-ordered)>1e-9:status="quantity_variance"
+    elif billed is None and accepted<ordered:status="partial_receipt"
+    elif billed is None and abs(received-ordered)>1e-9:status="quantity_variance"
     else:status="matched"
     details={"method":"approved PO vs accepted physical receipts vs supplier invoice","ordered_quantity":ordered,
-      "physically_received_quantity":received,"accepted_quantity":accepted,"po_total":round(po,2),
-      "received_value":round(expected,2),"invoice_amount":round(amount,2),"amount_variance":variance,
+      "physically_received_quantity":received,"accepted_quantity":accepted,"quantity_billed":billed,
+      "cumulative_quantity_billed":cumulative_billed,"unbilled_accepted_quantity":max(0,accepted-(cumulative_billed or 0)),
+      "po_value":round(po,2),"received_value":round(expected,2),"invoice_amount":round(amount,2),"amount_variance":variance,
       "tolerance":tol,"currency":i["currency"],
-      "calculation":"Accepted quantity / ordered quantity × approved PO total; tax and freight are allocated pro rata.",
+      "calculation":"For invoices with a billed quantity: PO total / ordered quantity × billed quantity; billed quantity cannot exceed cumulative accepted receipts. Tax and freight are allocated pro rata.",
       "limitation":"Current purchase orders are single-line records; tax, freight, discounts and retention are not separately itemised."}
     stamp=now()
     db.execute("""INSERT INTO invoice_reconciliations(supplier_invoice_id,order_id,ordered_quantity,received_quantity,accepted_quantity,
@@ -375,9 +390,9 @@ def add_supplier_invoice(order_id:int,payload:InvoicePayload,request:Request):
         if not o:raise HTTPException(404,"Purchase order not found")
         if o["status"]!="Approved":raise HTTPException(409,"Supplier invoices require an approved purchase order.")
         try:
-            iid=db.execute("""INSERT INTO supplier_invoices(order_id,invoice_number,invoice_date,due_date,amount,currency,notes,created_by,created_at)
-              VALUES(?,?,?,?,?,?,?,?,?)""",(order_id,payload.invoice_number.strip(),payload.invoice_date.isoformat(),payload.due_date.isoformat(),
-              payload.amount,payload.currency,payload.notes.strip(),actor,now())).lastrowid
+            iid=db.execute("""INSERT INTO supplier_invoices(order_id,invoice_number,invoice_date,due_date,amount,quantity_billed,currency,notes,created_by,created_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?)""",(order_id,payload.invoice_number.strip(),payload.invoice_date.isoformat(),payload.due_date.isoformat(),
+              payload.amount,payload.quantity_billed,payload.currency,payload.notes.strip(),actor,now())).lastrowid
         except Exception as exc:
             if "UNIQUE" in str(exc).upper():raise HTTPException(409,"This supplier invoice number is already recorded against this order.")
             raise
@@ -426,7 +441,7 @@ def get_procurement_record(request_id:int):
                 receipt_item=dict(receipt_row)
                 receipt_item["evidence"]=[dict(e) for e in db.execute("SELECT id,original_filename,content_type,size_bytes,sha256,uploaded_by,created_at FROM receipt_evidence WHERE receipt_id=? ORDER BY id",(receipt_row["id"],)).fetchall()]
                 item["receipts"].append(receipt_item)
-            item["invoices"]=[dict(x) for x in db.execute("""SELECT i.id,i.invoice_number,i.invoice_date,i.due_date,i.amount,i.currency,m.status reconciliation_status,m.received_value,m.amount_variance,a.status payment_status
+            item["invoices"]=[dict(x) for x in db.execute("""SELECT i.id,i.invoice_number,i.invoice_date,i.due_date,i.amount,i.quantity_billed,i.currency,m.status reconciliation_status,m.received_value,m.amount_variance,a.status payment_status
               FROM supplier_invoices i LEFT JOIN invoice_reconciliations m ON m.supplier_invoice_id=i.id LEFT JOIN supplier_invoice_approvals a ON a.supplier_invoice_id=i.id WHERE i.order_id=?""",(o["id"],)).fetchall()]
             orders.append(item)
         events=[]

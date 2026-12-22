@@ -142,3 +142,36 @@ def test_supplier_invoice_discrepancy_cannot_be_approved(lifecycle_client):
     assert invoice.json()["reconciliation"]["status"] in ("partial_receipt","amount_variance","exception")
     denied=c.post(f"/api/supplier-invoices/{invoice_id}/decision",json={"action":"approve"})
     assert denied.status_code==409
+
+
+def test_supplier_invoice_billed_quantity_cannot_exceed_accepted_receipts(lifecycle_client):
+    c=lifecycle_client
+    _,_,oid=seed()
+    r=c.post(f"/api/orders/{oid}/receipts",json={
+        "delivery_date":date.today().isoformat(),"received_by":"Storekeeper",
+        "condition":"intact","quantity_received":4})
+    assert r.status_code==201
+    invoice=c.post(f"/api/orders/{oid}/supplier-invoices",json={
+        "invoice_number":"SUP-QTY-OVER","invoice_date":date.today().isoformat(),
+        "due_date":(date.today()+timedelta(days=30)).isoformat(),
+        "quantity_billed":5,"amount":540000,"currency":"NGN"})
+    assert invoice.status_code==201
+    assert invoice.json()["reconciliation"]["status"]=="quantity_variance"
+    denied=c.post(f"/api/supplier-invoices/{invoice.json()['supplier_invoice_id']}/decision",json={"action":"approve"})
+    assert denied.status_code==409
+
+def test_partial_invoice_can_match_only_accepted_quantity(lifecycle_client):
+    c=lifecycle_client
+    _,_,oid=seed()
+    r=c.post(f"/api/orders/{oid}/receipts",json={
+        "delivery_date":date.today().isoformat(),"received_by":"Storekeeper",
+        "condition":"intact","quantity_received":4})
+    assert r.status_code==201
+    invoice=c.post(f"/api/orders/{oid}/supplier-invoices",json={
+        "invoice_number":"SUP-PARTIAL-01","invoice_date":date.today().isoformat(),
+        "due_date":(date.today()+timedelta(days=30)).isoformat(),
+        "quantity_billed":4,"amount":432000,"currency":"NGN"})
+    assert invoice.status_code==201
+    assert invoice.json()["reconciliation"]["status"]=="matched"
+    approved=c.post(f"/api/supplier-invoices/{invoice.json()['supplier_invoice_id']}/decision",json={"action":"approve"})
+    assert approved.status_code==200
