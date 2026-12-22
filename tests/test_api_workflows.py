@@ -77,6 +77,14 @@ def test_security_headers_are_applied_to_public_and_protected_responses():
         assert protected_response.headers["X-Content-Type-Options"] == "nosniff"
 
 
+def test_demo_query_does_not_open_the_login_workspace():
+    with TestClient(procureai_main.app, base_url="https://testserver") as client:
+        response = client.get("/?demo=1")
+        assert response.status_code == 200
+        assert 'id="loginForm"' not in response.text
+        assert 'id="workflow"' in response.text
+
+
 def test_api_documentation_is_disabled_by_default():
     with TestClient(procureai_main.app, base_url="https://testserver") as client:
         assert client.get("/docs").status_code == 404
