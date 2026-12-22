@@ -190,9 +190,37 @@ def evaluate_quote(quote_id:int,payload:EvaluationPayload,request:Request):
         event(db,q["request_id"],"quotation",quote_id,"technical_evaluation_recorded",actor,{"status":status,"criteria":len(payload.criteria)})
     return {"success":True,"quote_id":quote_id,"technical_status":status,"commercial_score_affected":False,"reviewed_at":stamp}
 
+def ensure_award_snapshot(db,order_id:int):
+    existing=db.execute("SELECT system_json FROM award_explanations WHERE order_id=?",(order_id,)).fetchone()
+    if existing:
+        return json.loads(existing["system_json"])
+    order=db.execute("SELECT id,quote_id,request_id FROM orders WHERE id=?",(order_id,)).fetchone()
+    if not order:
+        return None
+    options=comparison(db,int(order["request_id"]))
+    selected=next((x for x in options if x["quote_id"]==order["quote_id"]),None)
+    alternatives=[{"supplier":x["supplier"],"technical_status":x["technical_status"],
+        "commercial_score":x["commercial_score"],"commercial_rank":x["commercial_rank"],
+        "landed_total":x["landed_total"],"delivery_days":x["delivery_days"]}
+        for x in options if x["quote_id"]!=order["quote_id"]]
+    if selected and selected["commercial_rank"]:
+        summary=(f"{selected['supplier']} was technically compliant and ranked #{selected['commercial_rank']} "
+          f"among compliant offers with a commercial score of {selected['commercial_score']}/100. "
+          "Commercial scoring used landed price (70%), delivery lead time (20%) and payment terms (10%).")
+    else:
+        summary="The recorded quotation does not have a compliant commercial rank. A buyer must document the award rationale; no selection reason is inferred."
+    data={"source":"live_quote_comparison_snapshot","selected_quote":selected,
+      "other_offers":alternatives,"system_summary":summary,
+      "technical_and_commercial_assessments_are_separate":True,
+      "limitation":"This is a system-generated comparison snapshot, not a substitute for the authorised buyer's written decision."}
+    db.execute("INSERT OR IGNORE INTO award_explanations(order_id,quote_id,system_json,buyer_rationale,recorded_by,recorded_at) VALUES(?,?,?,?,?,?)",
+      (order_id,order["quote_id"],json.dumps(data,sort_keys=True),"","system comparison",now()))
+    return data
+
 @router.get("/api/orders/{order_id}/award-explanation")
 def award_explanation(order_id:int):
     with dashboard_module.connect() as db:
+        ensure_award_snapshot(db,order_id)
         row=db.execute("""SELECT o.id,o.code,o.status,o.quote_id,o.decision_note,a.system_json,a.buyer_rationale,
           s.name supplier,r.material,r.quantity,r.unit,q.technical_status
           FROM orders o JOIN suppliers s ON s.id=o.supplier_id JOIN requests r ON r.id=o.request_id
@@ -378,6 +406,7 @@ def get_procurement_record(request_id:int):
             q["technical_criteria"]=[dict(x) for x in db.execute("SELECT criterion,mandatory,result,evidence FROM quotation_evaluation_criteria WHERE evaluation_id=? ORDER BY id",(ev["id"],)).fetchall()] if ev else []
         orders=[]
         for o in db.execute("SELECT o.*,s.name supplier FROM orders o JOIN suppliers s ON s.id=o.supplier_id WHERE o.request_id=? ORDER BY o.id",(request_id,)).fetchall():
+            ensure_award_snapshot(db,int(o["id"]))
             item=dict(o);a=db.execute("SELECT system_json,buyer_rationale FROM award_explanations WHERE order_id=?",(o["id"],)).fetchone()
             item["award_explanation"]=json.loads(a["system_json"]) if a else None;item["buyer_rationale"]=a["buyer_rationale"] if a else ""
             item["receipts"]=[dict(x) for x in db.execute("SELECT id,receipt_number,delivery_date,quantity_received,accepted_quantity,condition,quantity_variance FROM goods_receipts WHERE order_id=?",(o["id"],)).fetchall()]
