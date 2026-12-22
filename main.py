@@ -1164,8 +1164,8 @@ def _send_workspace_magic_link(email: str, raw_token: str | None, request: Reque
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse">
     <tr><td align="center">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:580px;border-collapse:separate;border-spacing:0;background:#ffffff;border:1px solid #e3ebe7;border-radius:18px;overflow:hidden">
-        <tr><td style="padding:30px 34px 24px;background:#102b25;border-bottom:4px solid #22a879">
-          <img src="{html.escape(logo_url, quote=True)}" width="168" alt="ProcureAI" style="display:block;width:168px;max-width:65%;height:auto;border:0;outline:none;text-decoration:none">
+        <tr><td align="center" style="padding:18px 30px 16px;background:#ffffff;border-bottom:3px solid #22a879">
+          <img src="{html.escape(logo_url, quote=True)}" width="132" alt="ProcureAI" style="display:block;width:132px;max-width:55%;height:auto;margin:0 auto;border:0;outline:none;text-decoration:none">
         </td></tr>
         <tr><td style="padding:36px 34px 12px">
           <p style="margin:0 0 12px;font-size:11px;line-height:1.4;letter-spacing:1.8px;font-weight:700;color:#16845f">{eyebrow}</p>
@@ -1228,7 +1228,7 @@ The ProcureAI Team"""
   <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your ProcureAI account is active. Welcome aboard.</div>
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse"><tr><td align="center">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:580px;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid #e3ebe7;border-radius:18px;overflow:hidden">
-      <tr><td style="padding:28px 32px;background:#102b25;border-bottom:4px solid #22a879"><img src="{html.escape(base + '/static/procureai-logo-light.png', quote=True)}" width="168" alt="ProcureAI" style="display:block;width:168px;max-width:65%;height:auto;border:0"></td></tr>
+      <tr><td align="center" style="padding:16px 28px 14px;background:#ffffff;border-bottom:3px solid #22a879"><img src="{html.escape(base + '/static/procureai-logo-light.png', quote=True)}" width="132" alt="ProcureAI" style="display:block;width:132px;max-width:55%;height:auto;margin:0 auto;border:0"></td></tr>
       <tr><td style="padding:34px 32px 12px">
         <p style="margin:0 0 12px;font-size:11px;letter-spacing:1.7px;font-weight:700;color:#16845f">ACCOUNT ACTIVATED</p>
         <h1 style="margin:0 0 14px;color:#142b25;font-size:28px;line-height:1.2">Welcome to ProcureAI, {safe_first}.</h1>
