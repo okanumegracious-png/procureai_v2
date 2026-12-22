@@ -94,12 +94,6 @@
     }
   };
   window.procureaiShowLogin = showLogin;
-  if (initialParams.get("demo") === "1") {
-    const demoUser = document.getElementById("loginUsername");
-    if (demoUser && !demoUser.value) demoUser.value = "admin";
-    const demoHint = document.getElementById("loginDemoHint");
-    if (demoHint) demoHint.hidden = false;
-  }
   document.getElementById("enterWorkspaceBtn")?.addEventListener("click", enterWorkspace);
   document.getElementById("topEnterWorkspaceBtn")?.addEventListener("click", enterWorkspace);
   document.getElementById("workspaceHomeBtn")?.addEventListener("click", () => {

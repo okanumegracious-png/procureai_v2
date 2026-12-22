@@ -1,8 +1,8 @@
-fastapi==0.115.0
+fastapi==0.168.4
 uvicorn[standard]==0.32.0
-python-multipart==0.0.12
-pypdf==5.1.0
+python-multipart==0.0.31
+pypdf==6.21.4
 openai==1.54.0
-pydantic==2.9.2
-scikit-learn==1.5.2
-joblib==1.4.2
+pydantic==2.14.4
+scikit-learn==1.9.1
+joblib==1.5.3

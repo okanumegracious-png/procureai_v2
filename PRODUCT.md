@@ -50,7 +50,7 @@ Project-linked procurement control: every request is tied to a project, budget, 
 
 ## Evidence on Hand
 
-- Working application in this repository plus a documented demo account (`admin` / `gracious` in README).
+- Working application in this repository; public demo credentials have been removed and workspace access requires authentication.
 - Real product screenshots can be captured from the running app.
 - No publishable customer logos or testimonials.
 - No verified savings or performance metrics.

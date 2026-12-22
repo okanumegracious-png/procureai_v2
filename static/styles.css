@@ -1008,7 +1008,6 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent}
 .top-actions .btn-install[hidden]{display:none!important}
 @media(max-width:520px){.top-actions .utility-icon-btn{width:34px;height:34px}}
 
-.login-demo-hint{margin:8px 0 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;background:var(--bg);color:var(--muted);font-size:11px;line-height:1.5}.login-demo-hint b{color:var(--ink)}
 
 /* Workspace sidebar: keep every navigation item reachable on short screens. */
 .sidebar{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#2b3c54 transparent}
