@@ -1,7 +1,7 @@
 fastapi==0.168.4
 uvicorn[standard]==0.32.0
-python-multipart==0.0.26
-pypdf==6.21.2
+python-multipart==0.0.31
+pypdf==6.21.4
 openai==1.54.0
 pydantic==2.14.4
 scikit-learn==1.9.1
