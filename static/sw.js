@@ -1,4 +1,4 @@
-const CACHE_NAME = "procureai-shell-v36-nav-logo";
+const CACHE_NAME = "procureai-shell-v37-demo-credential-removal";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -9,7 +9,7 @@ const APP_SHELL = [
   "/static/legal.css?v=20261218-legal-buttons",
   "/static/app.js?v=20261214-mobile-latency",
   "/static/interactions.js?v=20261214-modal-freeze-fix",
-  "/static/auth.js?v=20261219-landing",
+  "/static/auth.js?v=20261222-demo-credential-removal",
   "/static/first-procurement.js?v=20261218-onboarding",
   "/static/first-procurement.css?v=20261218-onboarding",
   "/static/unslop.css?v=20261218-unslop",
