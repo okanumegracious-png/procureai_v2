@@ -63,6 +63,30 @@ def test_browser_api_requires_session_and_csrf(tmp_path, monkeypatch):
         assert response.status_code == 403
 
 
+def test_security_headers_are_applied_to_public_and_protected_responses():
+    with TestClient(procureai_main.app, base_url="https://testserver") as client:
+        public_response = client.get("/health")
+        assert public_response.status_code == 200
+        assert public_response.headers["X-Content-Type-Options"] == "nosniff"
+        assert public_response.headers["X-Frame-Options"] == "DENY"
+        assert public_response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+        assert public_response.headers["Strict-Transport-Security"].startswith("max-age=31536000")
+
+        protected_response = client.get("/api/dashboard")
+        assert protected_response.status_code == 401
+        assert protected_response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_login_rejects_unconfigured_vercel_preview_origins():
+    with TestClient(procureai_main.app, base_url="https://testserver") as client:
+        response = client.post(
+            "/api/auth/login",
+            headers={"Origin": "https://untrusted-preview.vercel.app"},
+            json={"username": "nobody", "password": "not-a-real-password"},
+        )
+        assert response.status_code == 403
+
+
 def test_procurement_flow_requires_buyer_technical_supplier_and_rfq_gates(authenticated_client, monkeypatch):
     client = authenticated_client
     assert client.get("/static/app.js").status_code == 200
