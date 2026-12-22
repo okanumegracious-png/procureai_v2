@@ -251,6 +251,9 @@ def create_receipt(order_id:int,payload:ReceiptPayload,request:Request):
           payload.delivery_note_number.strip(),payload.condition,payload.notes.strip(),payload.quantity_received,accepted,variance,actor,stamp)).lastrowid
         event(db,o["request_id"],"goods_receipt",rid,"goods_received",actor,{"receipt_number":receipt,"received":payload.quantity_received,
           "accepted":accepted,"cumulative_received":received,"ordered":ordered,"variance":variance,"condition":payload.condition})
+        # Re-evaluate every invoice when new physical receipt evidence arrives.
+        for invoice in db.execute("SELECT id FROM supplier_invoices WHERE order_id=?",(order_id,)).fetchall():
+            reconcile(db,int(invoice["id"]),actor)
     return {"success":True,"receipt":{"id":rid,"receipt_number":receipt,"quantity_received":payload.quantity_received,
       "accepted_quantity":accepted,"cumulative_received":received,"ordered_quantity":ordered,"quantity_variance":variance,
       "status":"over_delivery" if variance>0 else ("fully_received" if received==ordered else "partial_receipt")}}
