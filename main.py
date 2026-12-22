@@ -1191,6 +1191,65 @@ def _send_workspace_magic_link(email: str, raw_token: str | None, request: Reque
     message.add_alternative(html_body, subtype="html")
     _deliver_supplier_email(message, email, text_body, html_body)
 
+
+def _send_account_activation_welcome_email(email: str, full_name: str, company_name: str, request: Request) -> None:
+    """Send the post-activation welcome email only after an active workspace is committed."""
+    base = (os.getenv("PROCUREAI_PUBLIC_URL") or os.getenv("APP_BASE_URL") or str(request.base_url)).split(",")[0].strip().rstrip("/")
+    first_name = (full_name.strip().split()[0] if full_name.strip() else "there")
+    support_email = os.getenv("PROCUREAI_SUPPORT_EMAIL", "").strip() or "Support email to be provided"
+    support_phone = os.getenv("PROCUREAI_SUPPORT_PHONE", "").strip() or "Support phone to be provided"
+    login_url = base + "/?signin=1"
+    safe_first = html.escape(first_name)
+    safe_company = html.escape(company_name or "your organisation")
+    safe_email = html.escape(support_email)
+    safe_phone = html.escape(support_phone)
+    safe_login = html.escape(login_url, quote=True)
+    subject = "Welcome to ProcureAI — Your account is active"
+    text_body = f"""Hello {first_name},
+
+Your ProcureAI account has been successfully activated. Welcome to your ProcureAI Procurement Account for {company_name or 'your organisation'}.
+
+ProcureAI helps procurement teams organise requirements, manage supplier engagement, compare quotations and keep purchasing activity moving with clearer visibility.
+
+Here are three useful next steps:
+1. Sign in and complete your organisation and user profile.
+2. Add your procurement requirements and preferences.
+3. Explore supplier records and invite relevant team members to collaborate.
+
+Get started: {login_url}
+
+Need help? Email: {support_email} | Phone: {support_phone}
+
+Welcome aboard,
+The ProcureAI Team"""
+    html_body = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
+<body style="margin:0;padding:32px 14px;background:#f3f6f5;font-family:Arial,Helvetica,sans-serif;color:#182b27;-webkit-text-size-adjust:100%">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your ProcureAI account is active. Welcome aboard.</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse"><tr><td align="center">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:580px;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid #e3ebe7;border-radius:18px;overflow:hidden">
+      <tr><td style="padding:28px 32px;background:#102b25;border-bottom:4px solid #22a879"><img src="{html.escape(base + '/static/procureai-logo-light.png', quote=True)}" width="168" alt="ProcureAI" style="display:block;width:168px;max-width:65%;height:auto;border:0"></td></tr>
+      <tr><td style="padding:34px 32px 12px">
+        <p style="margin:0 0 12px;font-size:11px;letter-spacing:1.7px;font-weight:700;color:#16845f">ACCOUNT ACTIVATED</p>
+        <h1 style="margin:0 0 14px;color:#142b25;font-size:28px;line-height:1.2">Welcome to ProcureAI, {safe_first}.</h1>
+        <p style="margin:0;color:#53645e;font-size:15px;line-height:1.8">Your account has been successfully activated. Welcome to your ProcureAI Procurement Account for <strong>{safe_company}</strong>.</p>
+        <p style="margin:18px 0 8px;color:#53645e;font-size:14px;line-height:1.8">ProcureAI helps procurement teams organise requirements, manage supplier engagement, compare quotations and keep purchasing activity moving with clearer visibility.</p>
+        <p style="margin:22px 0 8px;color:#183c30;font-size:14px;font-weight:700">A few good first steps</p>
+        <ol style="margin:0;padding-left:22px;color:#53645e;font-size:14px;line-height:1.9"><li>Sign in and complete your organisation and user profile.</li><li>Add your procurement requirements and preferences.</li><li>Explore supplier records and invite relevant team members to collaborate.</li></ol>
+        <p style="margin:26px 0 24px"><a href="{safe_login}" style="display:inline-block;background:#22a879;color:#071b16;text-decoration:none;padding:15px 26px;border-radius:9px;font-weight:700;font-size:14px;line-height:1.2;box-shadow:0 5px 14px rgba(34,168,121,.22)">Get started with ProcureAI</a></p>
+        <p style="margin:0 0 8px;color:#53645e;font-size:13px;line-height:1.8">Need a hand? Reach our support team at <a href="mailto:{safe_email}" style="color:#16845f">{safe_email}</a> or {safe_phone}.</p>
+      </td></tr>
+      <tr><td style="padding:22px 32px;background:#f7faf8;border-top:1px solid #e9efec"><p style="margin:0 0 7px;color:#385047;font-size:12px;font-weight:700">Procurement, brought into focus.</p><p style="margin:0;color:#89968f;font-size:11px;line-height:1.7">Welcome aboard,<br><strong>The ProcureAI Team</strong></p></td></tr>
+    </table><p style="margin:18px 0 0;color:#9aa59f;font-size:10px">© {datetime.utcnow().year} ProcureAI</p>
+  </td></tr></table>
+</body></html>"""
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["To"] = email
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    _deliver_supplier_email(message, email, text_body, html_body)
+
 @app.post("/api/auth/magic/request")
 def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Request):
     email = payload.email.strip().lower()
@@ -1249,7 +1308,7 @@ def request_workspace_magic_link(payload: MagicLinkRequestPayload, request: Requ
     return {"success": True, "message": "A one-time sign-in link has been sent. Check your inbox."}
 
 @app.post("/api/auth/magic/verify")
-def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Response):
+def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, request: Request, response: Response):
     digest = _token_hash(payload.token)
     now_epoch = int(time.time())
     with connect_master() as db:
@@ -1307,6 +1366,13 @@ def verify_workspace_magic_link(payload: MagicLinkVerifyPayload, response: Respo
         secure=COOKIE_SECURE,samesite="lax",path="/")
     response.set_cookie(CSRF_COOKIE,csrf,max_age=SESSION_TTL_SECONDS,httponly=False,
         secure=COOKIE_SECURE,samesite="lax",path="/")
+    if purpose == "register" and user["tenant_id"] == tenant_id:
+        # The tenant/user transaction has committed and the joined tenant status was
+        # verified as active above. Email failure must not undo successful activation.
+        try:
+            _send_account_activation_welcome_email(email, pending.get("full_name", ""), user["company_name"], request)
+        except Exception as exc:
+            print("ProcureAI activation welcome email delivery failed:", type(exc).__name__)
     return {"success":True,"username":email,"tenant_id":tenant_id,"company_name":user["company_name"],"expires_in":SESSION_TTL_SECONDS}
 
 
