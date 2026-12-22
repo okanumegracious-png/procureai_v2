@@ -2562,7 +2562,7 @@ function renderLife(){
 }
 function renderLifeQuote(q){
  const e=q.technical_evaluation,sc=q.score_components||{},already=lifeRecord.purchase_orders.some(o=>Number(o.quote_id)===Number(q.quote_id));
- const requested=String(lifeCompare.request.technical_requirements||"").split(/[;\\n]/).map(x=>x.trim()).filter(Boolean);
+ const requested=String(lifeCompare.request.technical_requirements||"").split(/[;\n]/).map(x=>x.trim()).filter(Boolean);
  const checked=new Set((e?.criteria||[]).map(x=>String(x.criterion||"").trim().toLowerCase()));
  const unverified=requested.filter(x=>!checked.has(x.toLowerCase()));
  let h='<article class="lifecycle-quote-card"><div class="lifecycle-quote-head"><div><span class="eyebrow">QUOTATION #'+q.quote_id+'</span><h3>'+escapeHtml(q.supplier)+'</h3></div>'+lifePill(q.technical_status)+'</div>';
