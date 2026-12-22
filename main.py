@@ -1126,30 +1126,66 @@ def _send_workspace_magic_link(email: str, raw_token: str | None, request: Reque
     links = [(str(item.get("company_name") or "ProcureAI workspace"),
               base + "/?magic_token=" + urllib.parse.quote(str(item.get("token") or ""), safe=""))
              for item in options]
-    if purpose == "register":
-        intro = "Use the secure link below to verify your email and create your company workspace."
+    is_registration = purpose == "register"
+    if is_registration:
+        intro = "Your ProcureAI workspace is almost ready. Verify your email address to activate your company workspace and get started."
+        heading = "Welcome to ProcureAI"
+        eyebrow = "YOUR PROCUREMENT WORKSPACE STARTS HERE"
+        button_label = "Verify email & activate workspace"
+        subject = "Welcome to ProcureAI — verify your email"
     elif len(links) > 1:
-        intro = "Choose the company workspace you want to open. Each link verifies your email and signs you into that workspace."
+        intro = "Choose the company workspace you want to open. Each secure link verifies your email and signs you into that workspace."
+        heading = "Choose your workspace"
+        eyebrow = "SECURE WORKSPACE ACCESS"
+        button_label = "Open workspace"
+        subject = "Your ProcureAI secure sign-in link"
     else:
         intro = "Use the secure link below to sign in to your ProcureAI workspace."
-    text_body = "Hello,\n\n" + intro + "\n\n" + "\n".join(
+        heading = "Your secure sign-in link"
+        eyebrow = "SECURE WORKSPACE ACCESS"
+        button_label = "Sign in to ProcureAI"
+        subject = "Your ProcureAI secure sign-in link"
+    text_body = ("Welcome to ProcureAI.\n\n" if is_registration else "Hello,\n\n") + intro + "\n\n" + "\n".join(
         company + ": " + link for company, link in links
     ) + "\n\nEach link expires in 15 minutes and can be used only once. If you did not request it, ignore this email.\n\nProcureAI"
     html_links = "".join(
-        '<p style="margin:14px 0"><a href="' + html.escape(link, quote=True) +
-        '" style="display:inline-block;background:#173f35;color:#fff;text-decoration:none;padding:13px 20px;border-radius:7px;font-weight:bold">' +
-        html.escape(company) + '</a></p>' for company, link in links
+        '<p style="margin:22px 0 18px"><a href="' + html.escape(link, quote=True) +
+        '" style="display:inline-block;background:#22a879;color:#071b16;text-decoration:none;padding:15px 25px;border-radius:9px;font-weight:700;font-size:14px;line-height:1.2;box-shadow:0 5px 14px rgba(34,168,121,.22)">' +
+        html.escape(button_label if is_registration or len(links) == 1 else company) + '</a></p>'
+        for company, link in links
     )
-    html_body = f"""<!doctype html><html lang="en"><body style="margin:0;padding:28px 14px;background:#f3f5f7;font-family:Arial,sans-serif;color:#253247">
-      <main style="max-width:560px;margin:auto;background:#fff;border:1px solid #e4e8ed;border-radius:12px;padding:30px">
-      <div style="font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#1b7558">PROCUREAI</div>
-      <h2 style="margin:16px 0 8px;color:#1b2d43">Your secure sign-in link</h2>
-      <p style="line-height:1.7;color:#5e6b7a">{html.escape(intro)}</p>
-      {html_links}
-      <p style="font-size:12px;line-height:1.6;color:#7c8794">Each link expires in 15 minutes and works once. If you did not request it, ignore this message.</p>
-      </main></body></html>"""
+    company_label = html.escape(links[0][0]) if is_registration and links else "your company workspace"
+    logo_url = base + "/static/procureai-logo-light.png"
+    html_body = f"""<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
+<body style="margin:0;padding:36px 16px;background:#f3f6f5;font-family:Arial,Helvetica,sans-serif;color:#182b27;-webkit-text-size-adjust:100%">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your ProcureAI workspace is one step away. Verify your email to get started.</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse">
+    <tr><td align="center">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:580px;border-collapse:separate;border-spacing:0;background:#ffffff;border:1px solid #e3ebe7;border-radius:18px;overflow:hidden">
+        <tr><td style="padding:30px 34px 24px;background:#102b25;border-bottom:4px solid #22a879">
+          <img src="{html.escape(logo_url, quote=True)}" width="168" alt="ProcureAI" style="display:block;width:168px;max-width:65%;height:auto;border:0;outline:none;text-decoration:none">
+        </td></tr>
+        <tr><td style="padding:36px 34px 12px">
+          <p style="margin:0 0 12px;font-size:11px;line-height:1.4;letter-spacing:1.8px;font-weight:700;color:#16845f">{eyebrow}</p>
+          <h1 style="margin:0 0 14px;color:#142b25;font-size:30px;line-height:1.18;letter-spacing:-.7px;font-weight:700">{heading}</h1>
+          <p style="margin:0;color:#53645e;font-size:15px;line-height:1.8">{html.escape(intro)}</p>
+          {f'<div style="margin-top:22px;padding:14px 16px;background:#f1f7f4;border:1px solid #e0eee7;border-radius:10px"><span style="display:block;margin-bottom:5px;color:#718079;font-size:10px;letter-spacing:1.2px;font-weight:700">WORKSPACE</span><strong style="font-size:14px;color:#183c30">{company_label}</strong></div>' if is_registration else ''}
+          {html_links}
+          <p style="margin:0 0 28px;color:#7a8982;font-size:12px;line-height:1.7">This secure link expires in <strong>15 minutes</strong> and can only be used once. If you did not request this email, you can safely ignore it.</p>
+        </td></tr>
+        <tr><td style="padding:22px 34px;background:#f7faf8;border-top:1px solid #e9efec">
+          <p style="margin:0 0 7px;color:#385047;font-size:12px;line-height:1.6;font-weight:700">Procurement, brought into focus.</p>
+          <p style="margin:0;color:#89968f;font-size:11px;line-height:1.7">This is an automated message from ProcureAI. Please do not reply directly to this email.</p>
+        </td></tr>
+      </table>
+      <p style="margin:18px 0 0;color:#9aa59f;font-size:10px;line-height:1.6;text-align:center">© {datetime.utcnow().year} ProcureAI</p>
+    </td></tr>
+  </table>
+</body></html>"""
     message = EmailMessage()
-    message["Subject"] = "Your ProcureAI secure sign-in link"
+    message["Subject"] = subject
     message["To"] = email
     message.set_content(text_body)
     message.add_alternative(html_body, subtype="html")
