@@ -21,7 +21,7 @@ def lifecycle_client(tmp_path,monkeypatch):
         client.headers.update({"X-CSRF-Token":client.cookies.get("procureai_csrf")})
         yield client
 
-def seed():
+def seed(with_order=True):
     today=date.today().isoformat()
     with dashboard_module.connect() as db:
         rid=db.execute("""INSERT INTO requests(code,material,category,quantity,unit,site,required_by,priority,status,created_at,additional_information)
@@ -34,13 +34,15 @@ def seed():
         for sid,price,freight,lead,pay in zip(sids,(100000,90000,95000),(5000,10000,4000),(5,3,4),(30,15,45)):
             qids.append(db.execute("""INSERT INTO quotes(supplier_id,request_id,unit_price,freight,tax_rate,lead_days,payment_days,note,created_at)
               VALUES(?,?,?,?,7.5,?,?,?,?)""",(sid,rid,price,freight,lead,pay,"test",today)).lastrowid)
-        oid=db.execute("""INSERT INTO orders(code,supplier_id,request_id,quantity,unit_price,freight,tax,total,status,required_by,created_at,decision_note,quote_id,analysis_estimate,lead_days,payment_days)
-          VALUES('PO-LIFE-01',?,?,10,100000,5000,75000,1080000,'Approved',?,?, 'Test order',?,1080000,5,30)""",
-          (sids[0],rid,(date.today()+timedelta(days=30)).isoformat(),today,qids[0])).lastrowid
+        oid=None
+        if with_order:
+            oid=db.execute("""INSERT INTO orders(code,supplier_id,request_id,quantity,unit_price,freight,tax,total,status,required_by,created_at,decision_note,quote_id,analysis_estimate,lead_days,payment_days)
+              VALUES('PO-LIFE-01',?,?,10,100000,5000,75000,1080000,'Approved',?,?, 'Test order',?,1080000,5,30)""",
+              (sids[0],rid,(date.today()+timedelta(days=30)).isoformat(),today,qids[0])).lastrowid
     return rid,qids,oid
 
 def test_technical_gate_is_separate_from_commercial_scoring(lifecycle_client):
-    c=lifecycle_client;rid,qids,_=seed()
+    c=lifecycle_client;rid,qids,_=seed(with_order=False)
     assert all(x["commercial_rank"] is None for x in c.get(f"/api/requests/{rid}/quotation-comparison").json()["quotations"])
     p={"notes":"Datasheet and submitted motor specification checked.","criteria":[
       {"criterion":"Material grade","mandatory":True,"result":"pass","evidence":"316 SS datasheet checked."},
