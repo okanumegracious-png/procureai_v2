@@ -28,10 +28,9 @@ jobs:
         run: |
           python -m pip install pip-audit
           pip-audit -r requirements.txt -r mlops/requirements.txt
-      - name: Scan repository history for secrets
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan full Git history for secrets
+        run: |
+          docker run --rm -v "$PWD:/path" zricethezav/gitleaks:v8.24.3 git --redact --exit-code 1 /path
       - name: Compile Python modules
         run: python -m compileall -q app.py main.py procureai_store.py agentic mlops tests
       - name: Build production Docker image
