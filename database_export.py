@@ -489,6 +489,14 @@ def create_redacted_volume_audit() -> dict:
 
 
 @router.post("/api/admin/maintenance/volume-audit")
+def run_redacted_volume_audit(request: Request):
+    if not _is_default_workspace_admin(request):
+        raise HTTPException(status_code=403, detail="Only the default workspace administrator can run the five-database audit.")
+    try:
+        report = create_redacted_volume_audit()
+    except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Five-database audit could not be completed: {type(exc).__name__}")
+    return JSONResponse(report, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
 
 
 def _registered_tenant_paths(master_path: Path) -> list[tuple[str, Path]]:
