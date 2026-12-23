@@ -297,7 +297,9 @@
         <p><a class="btn btn-secondary" id="productionVolumeExportDownload" href="#" hidden rel="noreferrer">Tap here to download the audit ZIP</a></p>
         <div class="backup-toolbar"><p id="productionVolumeAuditStatus" role="status" aria-live="polite">Run a compact integrity audit without downloading company records.</p><div class="toolbar-actions"><button class="btn btn-secondary" id="runProductionVolumeAudit" type="button">Run read-only audit</button></div></div>
         <pre id="productionVolumeAuditReport" hidden aria-label="Redacted production audit report" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto;padding:1rem;border:1px solid var(--border);border-radius:12px;"></pre>
-        <p class="backup-footnote">The export is generated from read-only SQLite snapshots. The audit report excludes company names, procurement rows, database paths, evidence filenames and document contents. Neither operation runs migrations or modifies live databases.</p>
+        <div class="backup-toolbar"><p id="tenantMigrationPlanStatus" role="status" aria-live="polite">Prepare a snapshot-only migration simulation for every registered tenant. This does not change production.</p><div class="toolbar-actions"><button class="btn btn-secondary" id="prepareTenantMigrationPlan" type="button">Prepare tenant migration plan</button></div></div>
+        <pre id="tenantMigrationPlanReport" hidden aria-label="Redacted tenant migration plan" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto;padding:1rem;border:1px solid var(--border);border-radius:12px;"></pre>
+        <p class="backup-footnote">The export is generated from read-only SQLite snapshots. The audit and tenant migration plan exclude company names, procurement rows, database paths, evidence filenames and document contents. Planning simulates migration only on private copies. Live tenant migration requires a separate explicit administrator confirmation and is not triggered by normal requests or startup.</p>
       </section>
     </section>
 
@@ -426,7 +428,7 @@
 </div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/theme.js?v=20261218-login-logo-fix"></script>
-<script src="/static/app.js?v=20261223-redacted-production-audit"></script>
+<script src="/static/app.js?v=20261223-tenant-migration-plan-audit-fix"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
 <script src="/static/auth.js?v=20261222-demo-credential-removal"></script>
 <script src="/static/first-procurement.js?v=20261218-onboarding"></script>
