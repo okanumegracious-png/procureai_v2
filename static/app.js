@@ -2653,3 +2653,33 @@ document.getElementById("exportProductionVolume")?.addEventListener("click", asy
     button.disabled = false;
   }
 });
+
+
+// --- Read-only, redacted production volume audit ---
+document.getElementById("runProductionVolumeAudit")?.addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const status = document.getElementById("productionVolumeAuditStatus");
+  const output = document.getElementById("productionVolumeAuditReport");
+  if (!confirm("Run integrity and migration checks against temporary read-only snapshots of every registered workspace? No production records will be changed.")) return;
+  button.disabled = true;
+  output.hidden = true;
+  output.textContent = "";
+  status.textContent = "Creating read-only snapshots and checking migration, tables, backfills, tenant coverage, foreign keys and evidence…";
+  try {
+    const response = await apiFetch(API + "/admin/maintenance/volume-audit", { method: "POST" });
+    let payload = {};
+    try { payload = await response.json(); } catch (_) {}
+    if (!response.ok) throw new Error(payload.detail || "Audit request failed (" + response.status + ").");
+    output.textContent = JSON.stringify(payload, null, 2);
+    output.hidden = false;
+    status.textContent = payload.overall_status === "pass"
+      ? "Audit completed: all reported checks passed. Copy or share the JSON report in this conversation."
+      : "Audit completed with findings that require review. No migration was run. Copy or share the JSON report in this conversation.";
+    showToast(payload.overall_status === "pass" ? "Production audit passed." : "Production audit found items requiring review.", payload.overall_status !== "pass");
+  } catch (error) {
+    status.textContent = error.message || "The production audit could not be completed.";
+    showToast(status.textContent, true);
+  } finally {
+    button.disabled = false;
+  }
+});
