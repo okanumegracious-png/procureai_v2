@@ -2623,43 +2623,31 @@ document.getElementById("lifecycleWorkspace")?.addEventListener("click",async e=
 
 
 // --- Default-workspace production volume export for offline audit ---
+// The ZIP is delivered by a same-origin browser navigation, not fetched into JS memory.
 document.getElementById("exportProductionVolume")?.addEventListener("click", async event => {
   const button = event.currentTarget;
   const status = document.getElementById("productionVolumeExportStatus");
-  if (!confirm("Create and download a ZIP containing the default workspace, all registered company databases and delivery evidence? Treat this archive as highly confidential.")) return;
+  const downloadLink = document.getElementById("productionVolumeExportDownload");
+  if (!confirm("Create a ZIP containing the default workspace, registered company databases and delivery evidence? Treat this archive as highly confidential.")) return;
   button.disabled = true;
-  status.textContent = "Creating read-only database snapshots and packaging evidence… Keep this tab open until the download begins.";
+  downloadLink.hidden = true;
+  downloadLink.removeAttribute("href");
+  status.textContent = "Creating read-only database snapshots and packaging evidence…";
   try {
     const response = await apiFetch(API + "/admin/maintenance/volume-export", { method: "POST" });
-    if (!response.ok) {
-      let detail = "Export failed (" + response.status + ").";
-      try { const body = await response.json(); detail = body.detail || detail; } catch (_) {}
-      throw new Error(detail);
+    let payload = {};
+    try { payload = await response.json(); } catch (_) {}
+    if (!response.ok) throw new Error(payload.detail || "Export request failed (" + response.status + ").");
+    if (!payload.download_url || !/^\/api\/admin\/maintenance\/volume-export\/[A-Za-z0-9_-]{40,100}$/.test(payload.download_url)) {
+      throw new Error("The server did not return a valid one-time download link.");
     }
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().includes("application/zip")) {
-      throw new Error("The server did not return a ZIP archive. No file was downloaded.");
-    }
-    const blob = await response.blob();
-    if (!blob.size) throw new Error("The export archive was empty.");
-    const disposition = response.headers.get("content-disposition") || "";
-    const utf8Name = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-    const plainName = disposition.match(/filename="?([^";]+)"?/i);
-    const filename = (utf8Name ? decodeURIComponent(utf8Name[1]) : plainName ? plainName[1] : "procureai-volume-export.zip")
-      .replaceAll("/", "_").replaceAll(String.fromCharCode(92), "_").replaceAll(String.fromCharCode(13), "_").replaceAll(String.fromCharCode(10), "_");
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.style.display = "none";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    status.textContent = "Export downloaded (" + (blob.size / (1024 * 1024)).toFixed(1) + " MB). Upload the ZIP to the audit conversation for offline inspection.";
-    showToast("Production audit export downloaded.");
+    downloadLink.href = payload.download_url;
+    downloadLink.textContent = "Tap here to download the audit ZIP";
+    downloadLink.hidden = false;
+    status.textContent = "Your export is ready. Tap the download link within " + Math.ceil(Number(payload.expires_in_seconds || 300) / 60) + " minutes. The link works once and requires your active administrator session.";
+    showToast("Production audit export is ready to download.");
   } catch (error) {
-    status.textContent = error.message || "The production export could not be downloaded.";
+    status.textContent = error.message || "The production export could not be prepared.";
     showToast(status.textContent, true);
   } finally {
     button.disabled = false;
