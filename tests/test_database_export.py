@@ -576,3 +576,19 @@ def test_safe_sql_operation_reports_created_schema_object_without_values():
     assert database_export._safe_sql_operation(
         "ALTER TABLE supplier_invoices ADD COLUMN quantity_billed REAL"
     ) == "ALTER supplier_invoices"
+
+
+def test_lifecycle_prerequisite_does_not_commit_callers_transaction(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    with sqlite3.connect(tenant) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        database_export.initialize_lifecycle_schema(db)
+        assert db.in_transaction
+        db.rollback()
+
+    with sqlite3.connect(tenant) as db:
+        tables = database_export._table_names(db)
+        assert "award_explanations" not in tables
+        assert "goods_receipts" not in tables
+        assert "supplier_invoices" not in tables
