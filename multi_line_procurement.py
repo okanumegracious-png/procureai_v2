@@ -272,12 +272,17 @@ def migrate_multi_line_schema(db: sqlite3.Connection) -> None:
         received = float(row["quantity_received"])
         accepted = float(row["accepted_quantity"])
         rejected = max(0.0, _money(received - accepted))
-        db.execute("""INSERT OR IGNORE INTO goods_receipt_items
+        db.execute("""INSERT INTO goods_receipt_items
             (receipt_id,order_item_id,line_number,quantity_received,accepted_quantity,
              rejected_quantity,condition,notes,created_at)
-            VALUES(?,?,1,?,?,?,?,?,?)""",
+            SELECT ?,?,1,?,?,?,?,?,?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM goods_receipt_items
+                WHERE receipt_id=? AND order_item_id=? AND line_number=1
+            )""",
             (row["id"], row["order_item_id"], received, accepted, rejected,
-             row["condition"], row["notes"] or "", row["created_at"] or stamp))
+             row["condition"], row["notes"] or "", row["created_at"] or stamp,
+             row["id"], row["order_item_id"]))
 
     # Legacy supplier invoice amount remains a single line total. When a billed
     # quantity exists it is preserved; no quantity is inferred when absent.
