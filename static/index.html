@@ -294,6 +294,7 @@
       <section class="panel database-backup-panel" id="productionVolumeExportPanel">
         <div class="panel-heading"><div><h2>Production data audit export</h2><p>Download a point-in-time copy of the default workspace, registered company databases and delivery evidence for an offline integrity audit.</p></div></div>
         <div class="backup-toolbar"><p id="productionVolumeExportStatus" role="status" aria-live="polite">Available to the default-workspace administrator only.</p><div class="toolbar-actions"><button class="btn btn-primary" id="exportProductionVolume" type="button"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export production data for audit</button></div></div>
+        <p><a class="btn btn-secondary" id="productionVolumeExportDownload" href="#" hidden rel="noreferrer">Tap here to download the audit ZIP</a></p>
         <p class="backup-footnote">The export is generated from read-only SQLite snapshots. It does not run migrations or modify the live databases. The ZIP contains sensitive company data; store and share it securely.</p>
       </section>
     </section>
@@ -423,7 +424,7 @@
 </div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/theme.js?v=20261218-login-logo-fix"></script>
-<script src="/static/app.js?v=20261223-export-click-handler-fix"></script>
+<script src="/static/app.js?v=20261223-browser-native-audit-download"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
 <script src="/static/auth.js?v=20261222-demo-credential-removal"></script>
 <script src="/static/first-procurement.js?v=20261218-onboarding"></script>
