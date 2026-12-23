@@ -326,8 +326,13 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         ),
         "rfq_item_scopes": (
             {"request_items", "rfq_item_scopes"},
-            None,
-            None,
+            """SELECT COUNT(*) FROM supplier_rfq_invites i
+               JOIN request_items ri ON ri.request_id=i.request_id""",
+            """SELECT COUNT(*) FROM supplier_rfq_invites i
+               JOIN request_items ri ON ri.request_id=i.request_id
+               WHERE EXISTS (SELECT 1 FROM rfq_item_scopes s
+                 WHERE s.invitation_id=i.id AND s.request_item_id=ri.id
+                   AND s.scope_status='included')""",
         ),
     }
     result = {}
@@ -730,7 +735,7 @@ def _safe_sqlite_diagnostic(exc: sqlite3.Error) -> dict:
     }
 
 def _simulate_tenant_migration(source_path: Path, snapshot_path: Path) -> dict:
-    """Run the exact migration against an isolated snapshot; never touch source."""
+    """Simulate lifecycle prerequisites + Stage 1 on a private snapshot only."""
     with sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30) as source, sqlite3.connect(snapshot_path) as target:
         source.backup(target)
     trace = []
@@ -740,6 +745,7 @@ def _simulate_tenant_migration(source_path: Path, snapshot_path: Path) -> dict:
         before_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
         before_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
         before_counts = _core_table_counts(db)
+        before_records = _record_preservation_snapshot(db)
         schema = _migration_schema_preflight(db)
         if before_integrity != "ok" or before_fk:
             raise TenantMigrationPreflightError({
@@ -748,55 +754,95 @@ def _simulate_tenant_migration(source_path: Path, snapshot_path: Path) -> dict:
                 "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
             })
         if schema["status"] != "pass":
-            first = (schema["missing_tables"] or schema["missing_columns"])[0]
+            blockers = schema["missing_tables"] + schema["missing_columns"]
+            first = blockers[0]
             raise TenantMigrationPreflightError({
                 "failing_operation": first["required_by"],
-                "diagnostic_message": "Required source schema is missing; migration simulation was not started",
+                "diagnostic_message": "Required parent schema or existing-table compatibility check failed; migration simulation was not started",
                 "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
             })
         db.set_trace_callback(lambda statement: trace.append(_safe_sql_operation(statement)))
         try:
             db.execute("BEGIN IMMEDIATE")
-            migrate_multi_line_schema(db)
+            lifecycle_result = _apply_lifecycle_and_stage1(db)
             db.commit()
         except sqlite3.Error as exc:
             db.rollback()
             diagnostic = _safe_sqlite_diagnostic(exc)
-            diagnostic.update({"failing_operation": trace[-1] if trace else "SQLite migration operation",
+            diagnostic.update({"failing_operation": trace[-1] if trace else "lifecycle prerequisite or Stage 1 operation",
                                "schema_preflight": schema})
             raise TenantMigrationPreflightError(diagnostic) from None
+        except Exception:
+            db.rollback()
+            raise
         finally:
             db.set_trace_callback(None)
+
         after_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
         after_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
         after_counts = _core_table_counts(db)
-        if before_counts != after_counts:
-            raise TenantMigrationPreflightError({
-                "failing_operation": "post-migration legacy header-count comparison",
-                "diagnostic_message": "Migration simulation changed existing procurement header counts",
-                "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
-            })
+        preservation = _verify_record_preservation(db, before_records)
         tables = _table_names(db)
-        missing = [name for name in STAGE1_TABLES if name not in tables]
-        marker = db.execute("SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)).fetchone() is not None
-        backfills = _legacy_backfill_checks(db, tables) if not missing else {}
+        missing_lifecycle = [name for name in LIFECYCLE_TABLES if name not in tables]
+        missing_stage1 = [name for name in STAGE1_TABLES if name not in tables]
+        marker = db.execute(
+            "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)
+        ).fetchone() is not None
+        post_schema = _migration_schema_preflight(db)
+        backfills = _legacy_backfill_checks(db, tables) if not missing_stage1 else {}
         coverage_ok = bool(backfills) and all(item["complete"] for item in backfills.values())
-        if after_integrity != "ok" or after_fk or missing or not marker or not coverage_ok:
+        order_count = _count(db, "orders")
+        explained_order_count = int(db.execute(
+            "SELECT COUNT(*) FROM orders o JOIN award_explanations a ON a.order_id=o.id"
+        ).fetchone()[0]) if "award_explanations" in tables else 0
+        lifecycle_coverage = {
+            "historical_order_count": order_count,
+            "orders_with_award_explanation": explained_order_count,
+            "award_explanation_coverage_complete": order_count == explained_order_count,
+            "historical_award_explanations_reconstructed": lifecycle_result.get(
+                "historical_award_explanations_reconstructed", 0
+            ),
+        }
+        headers_preserved = before_counts == after_counts
+        records_preserved = all(preservation.values())
+        passed = (
+            after_integrity == "ok" and after_fk == 0
+            and not missing_lifecycle and not missing_stage1 and marker
+            and coverage_ok and post_schema["status"] == "pass"
+            and headers_preserved and records_preserved
+            and lifecycle_coverage["award_explanation_coverage_complete"]
+        )
+        if not passed:
             raise TenantMigrationPreflightError({
-                "failing_operation": "post-migration schema, marker, integrity, foreign-key and coverage verification",
-                "diagnostic_message": "Migration simulation did not pass post-migration verification",
-                "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
+                "failing_operation": "post-migration lifecycle, Stage 1, relationship, preservation and integrity verification",
+                "diagnostic_message": "Combined migration simulation did not pass every post-migration verification",
+                "sqlite_errorcode": None, "sqlite_errorname": None,
+                "schema_preflight": schema,
+                "post_migration_schema_preflight": post_schema,
+                "missing_lifecycle_tables": missing_lifecycle,
+                "missing_stage1_tables": missing_stage1,
+                "record_preservation": preservation,
+                "lifecycle_coverage": lifecycle_coverage,
+                "legacy_backfills": backfills,
+                "integrity": after_integrity,
+                "foreign_key_violation_count": after_fk,
+                "existing_header_counts_preserved": headers_preserved,
             })
         return {
             "preflight_integrity": before_integrity,
             "preflight_foreign_key_violation_count": before_fk,
             "postflight_integrity": after_integrity,
             "postflight_foreign_key_violation_count": after_fk,
-            "required_tables_present": True,
+            "lifecycle_tables_present": True,
+            "stage1_tables_present": True,
             "migration_marker_present": marker,
             "schema_preflight": schema,
+            "post_migration_schema_preflight": post_schema,
+            "lifecycle_coverage": lifecycle_coverage,
             "legacy_backfills": backfills,
-            "existing_header_counts_preserved": True,
+            "record_preservation": preservation,
+            "existing_records_preserved": records_preserved,
+            "existing_header_counts_preserved": headers_preserved,
         }
 
 def create_tenant_migration_plan() -> dict:
