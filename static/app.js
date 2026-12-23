@@ -2806,6 +2806,7 @@ postMigrationAuditButton?.addEventListener("click", async event => {
   if (!confirm("Run the read-only integrity, migration-marker, seven-table, backfill, foreign-key and evidence checks against snapshots of all five production databases? No live records will be changed.")) return;
   button.disabled = true;
   postMigrationAuditReport.hidden = true;
+  document.getElementById("copyProductionVolumeAuditReport")?.setAttribute("hidden", "");
   postMigrationAuditReport.textContent = "";
   postMigrationAuditStatus.textContent = "Creating fresh read-only snapshots of the default database and all four registered tenant databases…";
   try {
@@ -2815,6 +2816,7 @@ postMigrationAuditButton?.addEventListener("click", async event => {
     if (!response.ok) throw new Error(payload.detail || "Final audit failed (" + response.status + ").");
     postMigrationAuditReport.textContent = JSON.stringify(payload, null, 2);
     postMigrationAuditReport.hidden = false;
+    document.getElementById("copyProductionVolumeAuditReport")?.removeAttribute("hidden");
     const passed = payload.overall_status === "pass"
       && payload.database_count === 5
       && payload.registered_non_default_tenant_count === 4
