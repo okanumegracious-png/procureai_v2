@@ -675,3 +675,41 @@ def test_combined_migration_is_idempotent_when_stage1_marker_is_missing(tmp_path
             for table in before
         }
     assert after == before
+
+
+def test_redacted_volume_audit_route_is_registered_and_admin_protected(monkeypatch):
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    route = next(
+        route for route in database_export.router.routes
+        if getattr(route, "path", None) == "/api/admin/maintenance/volume-audit"
+    )
+    assert route.endpoint.__name__ == "run_redacted_volume_audit"
+    assert route.dependant.query_params == []
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "POST", "scheme": "https",
+        "path": "/api/admin/maintenance/volume-audit", "raw_path": b"/api/admin/maintenance/volume-audit",
+        "query_string": b"", "headers": [], "client": ("testclient", 123),
+        "server": ("testserver", 443),
+    }
+    request = Request(scope)
+    request.state.auth_tenant_id = "default"
+    request.state.auth_role = "admin"
+    expected = {"overall_status": "pass", "database_count": 5, "checks": {}}
+    monkeypatch.setattr(database_export, "create_redacted_volume_audit", lambda: expected)
+
+    response = database_export.run_redacted_volume_audit(request)
+    assert response.status_code == 200
+    assert json.loads(response.body) == expected
+    assert response.headers["cache-control"] == "no-store"
+
+    request.state.auth_role = "member"
+    try:
+        database_export.run_redacted_volume_audit(request)
+    except HTTPException as exc:
+        assert exc.status_code == 403
+    else:
+        raise AssertionError("Non-admin request must be rejected")
