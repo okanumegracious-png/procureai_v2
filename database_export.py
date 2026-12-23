@@ -700,11 +700,11 @@ def _safe_sql_operation(statement: str) -> str:
     verb = verb_match.group(1).upper() if verb_match else "SQL"
     if verb in ("CREATE", "DROP"):
         object_match = re.search(
-            r"\b(?:TABLE|INDEX)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?["\[]?([A-Za-z_][A-Za-z0-9_]*)",
+            r'\b(?:TABLE|INDEX)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?["\[]?([A-Za-z_][A-Za-z0-9_]*)',
             statement, re.I,
         )
     elif verb == "ALTER":
-        object_match = re.search(r"\bTABLE\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)", statement, re.I)
+        object_match = re.search(r'\bTABLE\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)', statement, re.I)
     else:
         object_match = re.search(
             r'\b(?:FROM|INTO|UPDATE|JOIN)\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)',
