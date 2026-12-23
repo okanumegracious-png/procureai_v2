@@ -539,7 +539,7 @@ MIGRATION_SOURCE_SCHEMA = {
 OPTIONAL_MIGRATION_SOURCE_SCHEMA = {"supplier_rfq_invites": ("id", "request_id")}
 EXISTING_STAGE1_TABLE_SCHEMA = {
     "procureai_migrations": ("migration_key", "applied_at"),
-    "request_items": ("id", "request_id", "line_number", "item_code", "description", "category", "specification", "quantity", "unit", "required_by", "currency", "source_type", "source_snapshot_json", "created_by", "created_at", "updated_at"),
+    "request_items": ("id", "request_id", "line_number", "item_code", "description", "category", "specification", "quantity", "unit", "required_by", "currency", "budget_unit_price", "source_type", "source_document_id", "source_page", "extraction_confidence", "source_snapshot_json", "created_by", "created_at", "updated_at"),
     "rfq_item_scopes": ("id", "invitation_id", "request_item_id", "scope_status", "created_at"),
     "quotation_items": ("id", "quote_id", "line_number", "request_item_id", "alternative_to_request_item_id", "description", "specification", "quantity_quoted", "unit", "unit_price", "freight_amount", "tax_rate", "tax_amount", "line_subtotal", "line_total", "currency", "delivery_days", "payment_days", "line_status", "source_type", "source_snapshot_json", "created_at", "updated_at"),
     "order_items": ("id", "order_id", "line_number", "request_item_id", "quote_item_id", "description", "specification", "quantity", "unit", "unit_price", "freight_amount", "tax_amount", "discount_amount", "line_total", "currency", "source_type", "source_snapshot_json", "created_at", "updated_at"),
