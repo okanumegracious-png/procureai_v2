@@ -250,12 +250,20 @@ def migrate_multi_line_schema(db: sqlite3.Connection) -> None:
         rationale = rationale_row["buyer_rationale"] if rationale_row else (row["decision_note"] or "")
         decided_by = rationale_row["recorded_by"] if rationale_row else "system migration"
         decided_at = rationale_row["recorded_at"] if rationale_row else row["created_at"]
+        # A pre-existing/manual decision already linked to this order line is
+        # preserved. The migration must not duplicate it when repairing a
+        # partially applied schema whose migration marker is absent.
         db.execute("""INSERT INTO item_award_decisions
             (request_item_id,quote_item_id,order_item_id,supplier_id,awarded_quantity,status,
              rationale,decided_by,decided_at,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            SELECT ?,?,?,?,?,?,?,?,?,?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM item_award_decisions
+                WHERE request_item_id=? AND order_item_id=?
+            )""",
             (row["request_item_id"], quote_item, order_item["id"], row["supplier_id"], qty,
-             status, rationale, decided_by, decided_at, stamp))
+             status, rationale, decided_by, decided_at, stamp,
+             row["request_item_id"], order_item["id"]))
 
     # Preserve receipt-level quantities as one legacy line per receipt.
     for row in db.execute("""SELECT gr.*,oi.id order_item_id FROM goods_receipts gr
