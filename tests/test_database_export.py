@@ -250,7 +250,7 @@ def test_backfill_coverage_detects_missing_relationship_not_just_row_count(tmp_p
     assert result["quotation_items"]["complete"] is False
 
 
-def _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch):
+def _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch, with_receipt_invoice=False):
     import app as dashboard_module
     import main as main_module
     import procureai_store as shared_store
@@ -295,16 +295,49 @@ def _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch):
                    '2026-12-23','test',?,200,5,30)""",
                 (supplier_id, request_id, quote_id),
             )
-            # Revert only the Stage 1 additions to represent a genuine legacy DB.
+            # Remove both additive layers to model the four older tenant
+            # databases. Keep the dashboard's canonical request/quote/order
+            # records intact; the maintenance flow must rebuild only additive
+            # lifecycle and line-item structures.
             for table in (
                 "item_award_decisions", "supplier_invoice_items", "goods_receipt_items",
                 "order_items", "quotation_items", "rfq_item_scopes", "request_items",
+                "procurement_lifecycle_events", "supplier_invoice_approvals",
+                "invoice_reconciliations", "receipt_evidence", "goods_receipts",
+                "supplier_invoices", "award_explanations",
+                "quotation_evaluation_criteria", "quotation_evaluations",
             ):
                 db.execute(f'DROP TABLE IF EXISTS "{table}"')
             db.execute(
                 "DELETE FROM procureai_migrations WHERE migration_key=?",
                 (database_export.STAGE1_MIGRATION_KEY,),
             )
+            if with_receipt_invoice:
+                order_id = db.execute("SELECT id FROM orders LIMIT 1").fetchone()[0]
+                db.execute("""CREATE TABLE goods_receipts(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL,
+                    receipt_number TEXT NOT NULL UNIQUE, delivery_date TEXT NOT NULL,
+                    received_by TEXT NOT NULL, delivery_note_number TEXT NOT NULL DEFAULT '',
+                    condition TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+                    quantity_received REAL NOT NULL, accepted_quantity REAL NOT NULL,
+                    quantity_variance REAL NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL)""")
+                db.execute("""CREATE TABLE supplier_invoices(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL,
+                    invoice_number TEXT NOT NULL, invoice_date TEXT NOT NULL, due_date TEXT NOT NULL,
+                    amount REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'NGN',
+                    notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'received',
+                    created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(order_id,invoice_number))""")
+                db.execute("""INSERT INTO goods_receipts
+                    (order_id,receipt_number,delivery_date,received_by,condition,
+                     quantity_received,accepted_quantity,quantity_variance,created_by,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (order_id, "GR-LEGACY-01", "2026-12-20", "Storekeeper", "intact",
+                     2, 2, 0, "legacy", "2026-12-20"))
+                db.execute("""INSERT INTO supplier_invoices
+                    (order_id,invoice_number,invoice_date,due_date,amount,currency,created_by,created_at)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                    (order_id, "INV-LEGACY-01", "2026-12-21", "2027-01-20",
+                     200, "NGN", "legacy", "2026-12-21"))
     finally:
         shared_store.reset_database_path(token)
 
@@ -329,12 +362,19 @@ def test_tenant_migration_plan_simulates_without_mutating_live_database(tmp_path
     assert report["tenant_database_count"] == 1
     assert report["databases"][0]["status"] == "ready"
     assert report["databases"][0]["existing_header_counts_preserved"] is True
+    assert report["databases"][0]["existing_records_preserved"] is True
+    assert report["databases"][0]["lifecycle_tables_present"] is True
+    assert report["databases"][0]["stage1_tables_present"] is True
+    assert report["databases"][0]["lifecycle_coverage"]["award_explanation_coverage_complete"] is True
     assert tenant.read_bytes() == before
     with sqlite3.connect(tenant) as db:
         names = {row[0] for row in db.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
         assert "request_items" not in names
+        assert "award_explanations" not in names
+        assert "goods_receipts" not in names
+        assert "supplier_invoices" not in names
         assert db.execute(
             "SELECT 1 FROM procureai_migrations WHERE migration_key=?",
             (database_export.STAGE1_MIGRATION_KEY,),
@@ -353,6 +393,9 @@ def test_tenant_migration_execution_is_explicit_idempotent_and_preserves_headers
 
     assert first["all_tenants_migrated"] is True
     assert second["all_tenants_migrated"] is True
+    assert first["databases"][0]["lifecycle_tables_present"] is True
+    assert first["databases"][0]["stage1_tables_present"] is True
+    assert first["databases"][0]["existing_records_preserved"] is True
     with sqlite3.connect(tenant) as db:
         assert db.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0] == 1
@@ -373,10 +416,11 @@ def test_migration_schema_preflight_reports_missing_tables_and_columns(tmp_path)
         """)
         result = database_export._migration_schema_preflight(db)
     assert result["status"] == "blocked"
-    assert any(item["table"] == "award_explanations" for item in result["missing_tables"])
+    assert any(item["table"] == "orders" for item in result["missing_tables"])
+    assert "award_explanations" in result["lifecycle_tables_to_create"]
     request_columns = next(item for item in result["missing_columns"] if item["table"] == "requests")
     assert "material" in request_columns["columns"]
-    assert request_columns["required_by"] == "legacy request backfill: SELECT requests"
+    assert request_columns["required_by"] == "lifecycle and Stage 1 prerequisite: requests source columns"
 
 
 def test_tenant_plan_reports_schema_blockers_without_mutating_tenant(tmp_path, monkeypatch):
@@ -393,8 +437,7 @@ def test_tenant_plan_reports_schema_blockers_without_mutating_tenant(tmp_path, m
     result = report["databases"][0]
     assert result["status"] == "blocked"
     assert result["reason"] == "SchemaPrerequisiteError"
-    assert result["failing_operation"] == "legacy award rationale lookup: SELECT award_explanations"
-    assert any(item["table"] == "award_explanations" for item in result["schema_preflight"]["missing_tables"])
+    assert "award_explanations" in result["schema_preflight"]["lifecycle_tables_to_create"]
     quote_columns = next(item for item in result["schema_preflight"]["missing_columns"] if item["table"] == "quotes")
     assert "payment_days" in quote_columns["columns"]
     assert tenant.read_bytes() == before
@@ -409,3 +452,40 @@ def test_safe_sqlite_diagnostic_withholds_unrecognized_details():
     assert diagnostic["diagnostic_message"] == "SQLite operation failed; details withheld"
     assert "/private/customer/path" not in json.dumps(diagnostic)
 
+
+
+def test_combined_plan_backfills_existing_receipts_and_invoices_without_changing_headers(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(
+        tmp_path, monkeypatch, with_receipt_invoice=True
+    )
+    before = tenant.read_bytes()
+
+    report = database_export.create_tenant_migration_plan()
+
+    assert report["all_tenants_ready"] is True
+    row = report["databases"][0]
+    assert row["legacy_backfills"]["goods_receipt_items"] == {
+        "expected": 1, "covered": 1, "backfilled": 1, "missing": 0, "complete": True
+    }
+    assert row["legacy_backfills"]["supplier_invoice_items"] == {
+        "expected": 1, "covered": 1, "backfilled": 1, "missing": 0, "complete": True
+    }
+    assert row["existing_records_preserved"] is True
+    assert tenant.read_bytes() == before
+
+
+def test_existing_partial_lifecycle_table_blocks_snapshot_preflight(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    with sqlite3.connect(tenant) as db:
+        db.execute("CREATE TABLE award_explanations(order_id INTEGER PRIMARY KEY)")
+    before = tenant.read_bytes()
+
+    report = database_export.create_tenant_migration_plan()
+
+    assert report["all_tenants_ready"] is False
+    result = report["databases"][0]
+    assert result["status"] == "blocked"
+    blocker = next(item for item in result["schema_preflight"]["missing_columns"]
+                   if item["table"] == "award_explanations")
+    assert "buyer_rationale" in blocker["columns"]
+    assert tenant.read_bytes() == before
