@@ -109,3 +109,81 @@ def test_download_token_registry_stores_only_hashes(tmp_path):
     database_export._consume_download_token(token)
     import shutil
     shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _make_empty_stage1_database(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+        CREATE TABLE procureai_migrations(migration_key TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
+        CREATE TABLE requests(id INTEGER PRIMARY KEY);
+        CREATE TABLE quotes(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE orders(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE goods_receipts(id INTEGER PRIMARY KEY, order_id INTEGER);
+        CREATE TABLE supplier_invoices(id INTEGER PRIMARY KEY, order_id INTEGER);
+        CREATE TABLE supplier_rfq_invites(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE request_items(id INTEGER PRIMARY KEY, source_type TEXT, request_id INTEGER, line_number INTEGER);
+        CREATE TABLE rfq_item_scopes(id INTEGER PRIMARY KEY, scope_status TEXT);
+        CREATE TABLE quotation_items(id INTEGER PRIMARY KEY, source_type TEXT);
+        CREATE TABLE item_award_decisions(id INTEGER PRIMARY KEY, order_item_id INTEGER);
+        CREATE TABLE order_items(id INTEGER PRIMARY KEY, source_type TEXT, order_id INTEGER, line_number INTEGER);
+        CREATE TABLE goods_receipt_items(id INTEGER PRIMARY KEY, order_item_id INTEGER);
+        CREATE TABLE supplier_invoice_items(id INTEGER PRIMARY KEY, source_type TEXT);
+        CREATE TABLE receipt_evidence(id INTEGER PRIMARY KEY, stored_filename TEXT);
+        """)
+        db.execute(
+            "INSERT INTO procureai_migrations VALUES(?,?)",
+            (database_export.STAGE1_MIGRATION_KEY, "2026-12-23T00:00:00Z"),
+        )
+
+
+def test_redacted_audit_covers_default_and_registered_tenants_without_mutation(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    master = data / "procureai.db"
+    workspaces = data / "workspaces"
+    tenant_db = workspaces / "org_private.sqlite3"
+    _make_empty_stage1_database(master)
+    _make_empty_stage1_database(tenant_db)
+    with sqlite3.connect(master) as db:
+        db.execute("""CREATE TABLE procureai_tenants(
+            tenant_id TEXT PRIMARY KEY, company_name TEXT, status TEXT, database_path TEXT
+        )""")
+        db.execute("INSERT INTO procureai_tenants VALUES(?,?,?,?)",
+                   ("org_private", "Private Company Name", "active", str(tenant_db)))
+    monkeypatch.setenv("PROCUREAI_DB_PATH", str(master))
+    monkeypatch.setenv("PROCUREAI_WORKSPACES_DIR", str(workspaces))
+
+    report = database_export.create_redacted_volume_audit()
+
+    assert report["overall_status"] == "pass"
+    assert report["database_count"] == 2
+    assert report["registered_non_default_tenant_count"] == 1
+    assert all(report["checks"].values())
+    assert all(row["migration_applied"] for row in report["databases"])
+    assert all(row["required_tables_present"] for row in report["databases"])
+    assert all(row["legacy_backfills_complete"] for row in report["databases"])
+    serialized = json.dumps(report)
+    assert "org_private" not in serialized
+    assert "Private Company Name" not in serialized
+    with sqlite3.connect(master) as db:
+        assert db.execute("SELECT COUNT(*) FROM procureai_tenants").fetchone()[0] == 1
+    with sqlite3.connect(tenant_db) as db:
+        assert db.execute("SELECT COUNT(*) FROM procureai_migrations").fetchone()[0] == 1
+
+
+def test_redacted_audit_reports_missing_stage1_migration(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    master = data / "procureai.db"
+    master.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(master) as db:
+        db.execute("""CREATE TABLE procureai_tenants(
+            tenant_id TEXT PRIMARY KEY, company_name TEXT, status TEXT, database_path TEXT
+        )""")
+    monkeypatch.setenv("PROCUREAI_DB_PATH", str(master))
+    monkeypatch.setenv("PROCUREAI_WORKSPACES_DIR", str(data / "workspaces"))
+
+    report = database_export.create_redacted_volume_audit()
+
+    assert report["overall_status"] == "attention_required"
+    assert report["checks"]["migration_applied_in_every_database"] is False
+    assert report["checks"]["all_seven_tables_present_in_every_database"] is False
