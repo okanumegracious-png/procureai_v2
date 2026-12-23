@@ -564,3 +564,15 @@ def test_execution_does_not_modify_any_tenant_when_one_preflight_is_blocked(tmp_
     assert report["preflight_passed_for_every_tenant"] is False
     assert report["databases"][0]["status"] == "blocked"
     assert tenant.read_bytes() == before
+
+
+def test_safe_sql_operation_reports_created_schema_object_without_values():
+    assert database_export._safe_sql_operation(
+        "CREATE TABLE IF NOT EXISTS award_explanations(order_id INTEGER)"
+    ) == "CREATE award_explanations"
+    assert database_export._safe_sql_operation(
+        "CREATE INDEX IF NOT EXISTS idx_goods_receipts_order ON goods_receipts(order_id)"
+    ) == "CREATE idx_goods_receipts_order"
+    assert database_export._safe_sql_operation(
+        "ALTER TABLE supplier_invoices ADD COLUMN quantity_billed REAL"
+    ) == "ALTER supplier_invoices"
