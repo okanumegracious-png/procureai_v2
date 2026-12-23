@@ -601,17 +601,46 @@ def create_tenant_migration_plan() -> dict:
 
 
 def execute_tenant_migrations(confirmation: str) -> dict:
-    """Explicit maintenance-only execution, one tenant transaction at a time."""
+    """Explicit maintenance-only execution after every tenant passes fresh preflight."""
     if confirmation != "MIGRATE_REGISTERED_TENANTS_STAGE1":
         raise ValueError("Explicit migration confirmation is required")
     master_path = get_default_database_path()
     tenants = _registered_tenant_paths(master_path)
+    temp_dir = Path(tempfile.mkdtemp(prefix="procureai-tenant-migration-preflight-"))
+    preflight = []
+    try:
+        # Preflight every tenant before the first live write. A single blocked
+        # database prevents the entire execution batch from starting.
+        for index, (_tenant_id, path) in enumerate(tenants, 1):
+            try:
+                simulation = _simulate_tenant_migration(path, temp_dir / f"tenant-{index}.sqlite3")
+                preflight.append({"workspace_key": f"tenant-{index}", "status": "ready", **simulation})
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+                preflight.append({
+                    "workspace_key": f"tenant-{index}", "status": "blocked",
+                    "reason": type(exc).__name__,
+                })
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    if len(preflight) != len(tenants) or any(row["status"] != "ready" for row in preflight):
+        return {
+            "report_format": "procureai-stage1-tenant-migration-execution-v1",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "tenant_database_count": len(tenants),
+            "all_tenants_migrated": False,
+            "execution_performed": False,
+            "preflight_passed_for_every_tenant": False,
+            "databases": preflight,
+            "limitations": [
+                "No live tenant database was modified because at least one snapshot preflight was blocked.",
+                "Resolve every reported blocker and rerun the read-only plan before requesting execution approval.",
+            ],
+        }
+
     results = []
     for index, (_tenant_id, path) in enumerate(tenants, 1):
         try:
-            # Re-run snapshot simulation immediately before each live transaction.
-            with tempfile.TemporaryDirectory(prefix="procureai-tenant-preflight-") as temp:
-                _simulate_tenant_migration(path, Path(temp) / "preflight.sqlite3")
             with sqlite3.connect(path, timeout=30) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA foreign_keys=ON")
@@ -650,9 +679,10 @@ def execute_tenant_migrations(confirmation: str) -> dict:
         "tenant_database_count": len(tenants),
         "all_tenants_migrated": len(results) == len(tenants) and all(row["status"] == "success" for row in results),
         "execution_performed": True,
+        "preflight_passed_for_every_tenant": True,
         "databases": results,
         "limitations": [
-            "Each tenant migration is committed independently; a failure in one tenant does not roll back another tenant.",
+            "Each tenant migration is committed independently; a failure during live execution does not roll back a previously completed tenant.",
             "Failed tenant databases are reported individually and must be re-audited before retry.",
             "The default workspace database is not modified by this tenant-only operation.",
         ],
