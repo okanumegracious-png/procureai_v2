@@ -2663,6 +2663,7 @@ document.getElementById("runProductionVolumeAudit")?.addEventListener("click", a
   if (!confirm("Run integrity and migration checks against temporary read-only snapshots of every registered workspace? No production records will be changed.")) return;
   button.disabled = true;
   output.hidden = true;
+  document.getElementById("copyProductionVolumeAuditReport")?.setAttribute("hidden", "");
   output.textContent = "";
   status.textContent = "Creating read-only snapshots and checking migration, tables, backfills, tenant coverage, foreign keys and evidence…";
   try {
@@ -2672,6 +2673,7 @@ document.getElementById("runProductionVolumeAudit")?.addEventListener("click", a
     if (!response.ok) throw new Error(payload.detail || "Audit request failed (" + response.status + ").");
     output.textContent = JSON.stringify(payload, null, 2);
     output.hidden = false;
+    document.getElementById("copyProductionVolumeAuditReport")?.removeAttribute("hidden");
     status.textContent = payload.overall_status === "pass"
       ? "Audit completed: all reported checks passed. Copy or share the JSON report in this conversation."
       : "Audit completed with findings that require review. No migration was run. Copy or share the JSON report in this conversation.";
@@ -2693,6 +2695,7 @@ document.getElementById("prepareTenantMigrationPlan")?.addEventListener("click",
   if (!confirm("Simulate the Stage 1 migration against private snapshots of every registered tenant database? No live database will be changed.")) return;
   button.disabled = true;
   output.hidden = true;
+  document.getElementById("copyTenantMigrationPlanReport")?.setAttribute("hidden", "");
   output.textContent = "";
   status.textContent = "Preparing private snapshots and simulating the migration independently for each tenant…";
   try {
@@ -2702,6 +2705,7 @@ document.getElementById("prepareTenantMigrationPlan")?.addEventListener("click",
     if (!response.ok) throw new Error(payload.detail || "Migration plan failed (" + response.status + ").");
     output.textContent = JSON.stringify(payload, null, 2);
     output.hidden = false;
+    document.getElementById("copyTenantMigrationPlanReport")?.removeAttribute("hidden");
     status.textContent = payload.all_tenants_ready
       ? "All registered tenant databases passed snapshot simulation. No production migration was run. Share this report for review before requesting execution approval."
       : "One or more tenant databases failed preflight. Do not execute migrations. Share this report for investigation.";
@@ -2741,6 +2745,7 @@ executeTenantMigrationsButton?.addEventListener("click", async event => {
   if (planButton) planButton.disabled = true;
   postMigrationAuditButton.disabled = true;
   tenantMigrationExecutionReport.hidden = true;
+  document.getElementById("copyTenantMigrationExecutionReport")?.setAttribute("hidden", "");
   tenantMigrationExecutionReport.textContent = "";
   tenantMigrationExecutionResults.hidden = true;
   tenantMigrationExecutionResults.replaceChildren();
@@ -2756,6 +2761,7 @@ executeTenantMigrationsButton?.addEventListener("click", async event => {
     if (!response.ok) throw new Error(payload.detail || "Tenant migration execution failed (" + response.status + ").");
     tenantMigrationExecutionReport.textContent = JSON.stringify(payload, null, 2);
     tenantMigrationExecutionReport.hidden = false;
+    document.getElementById("copyTenantMigrationExecutionReport")?.removeAttribute("hidden");
     tenantMigrationExecutionResults.replaceChildren();
     tenantMigrationExecutionResults.hidden = false;
     (Array.isArray(payload.databases) ? payload.databases : []).forEach(row => {
@@ -2800,6 +2806,7 @@ postMigrationAuditButton?.addEventListener("click", async event => {
   if (!confirm("Run the read-only integrity, migration-marker, seven-table, backfill, foreign-key and evidence checks against snapshots of all five production databases? No live records will be changed.")) return;
   button.disabled = true;
   postMigrationAuditReport.hidden = true;
+  document.getElementById("copyProductionVolumeAuditReport")?.setAttribute("hidden", "");
   postMigrationAuditReport.textContent = "";
   postMigrationAuditStatus.textContent = "Creating fresh read-only snapshots of the default database and all four registered tenant databases…";
   try {
@@ -2809,6 +2816,7 @@ postMigrationAuditButton?.addEventListener("click", async event => {
     if (!response.ok) throw new Error(payload.detail || "Final audit failed (" + response.status + ").");
     postMigrationAuditReport.textContent = JSON.stringify(payload, null, 2);
     postMigrationAuditReport.hidden = false;
+    document.getElementById("copyProductionVolumeAuditReport")?.removeAttribute("hidden");
     const passed = payload.overall_status === "pass"
       && payload.database_count === 5
       && payload.registered_non_default_tenant_count === 4
@@ -2822,5 +2830,41 @@ postMigrationAuditButton?.addEventListener("click", async event => {
     showToast(postMigrationAuditStatus.textContent, true);
   } finally {
     button.disabled = false;
+  }
+});
+
+
+// --- Copy redacted maintenance JSON reports ---
+document.addEventListener("click", async event => {
+  const button = event.target.closest("[data-copy-target]");
+  if (!button) return;
+  const target = document.getElementById(button.dataset.copyTarget);
+  const value = target?.textContent || "";
+  if (!value.trim()) {
+    showToast("There is no JSON report to copy yet.", true);
+    return;
+  }
+  const originalLabel = button.textContent;
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+    } else {
+      const temporary = document.createElement("textarea");
+      temporary.value = value;
+      temporary.setAttribute("readonly", "");
+      temporary.style.position = "fixed";
+      temporary.style.opacity = "0";
+      document.body.append(temporary);
+      temporary.select();
+      const copied = document.execCommand("copy");
+      temporary.remove();
+      if (!copied) throw new Error("Clipboard access was denied.");
+    }
+    button.textContent = "Copied!";
+    showToast("JSON report copied to clipboard.");
+    window.setTimeout(() => { button.textContent = originalLabel; }, 1800);
+  } catch (error) {
+    button.textContent = originalLabel;
+    showToast("Could not copy the JSON report. Select the report text and copy it manually.", true);
   }
 });
