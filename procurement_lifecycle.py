@@ -89,8 +89,11 @@ def initialize_lifecycle_schema(db):
     # It intentionally leaves buyer_rationale empty and explicitly disclaims
     # undocumented reasoning; no receipt or invoice facts are invented.
     reconstructed = 0
-    for order in db.execute("""SELECT o.id,o.quote_id,o.request_id,o.decision_note,o.quantity,
-        q.technical_status,q.unit_price,q.freight,q.tax_rate,q.lead_days,q.payment_days,
+    quote_columns = {row[1] for row in db.execute("PRAGMA table_info(quotes)").fetchall()}
+    technical_status_expression = "q.technical_status" if "technical_status" in quote_columns else "'unknown'"
+    for order in db.execute(f"""SELECT o.id,o.quote_id,o.request_id,o.decision_note,o.quantity,
+        {technical_status_expression} AS technical_status,
+        q.unit_price,q.freight,q.tax_rate,q.lead_days,q.payment_days,
         r.material,s.name supplier FROM orders o JOIN requests r ON r.id=o.request_id
         JOIN suppliers s ON s.id=o.supplier_id LEFT JOIN quotes q ON q.id=o.quote_id
         WHERE NOT EXISTS(SELECT 1 FROM award_explanations a WHERE a.order_id=o.id)""").fetchall():
