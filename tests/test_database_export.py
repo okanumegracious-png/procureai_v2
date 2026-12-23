@@ -426,7 +426,7 @@ def test_migration_schema_preflight_reports_missing_tables_and_columns(tmp_path)
 def test_tenant_plan_reports_schema_blockers_without_mutating_tenant(tmp_path, monkeypatch):
     _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
     with sqlite3.connect(tenant) as db:
-        db.execute("DROP TABLE award_explanations")
+        db.execute("DROP TABLE IF EXISTS award_explanations")
         db.execute("ALTER TABLE quotes DROP COLUMN payment_days")
     before = tenant.read_bytes()
 
