@@ -81,8 +81,7 @@ def initialize_lifecycle_schema(db):
     for statement in statements:
         db.execute(statement)
 
-    invoice_columns = {row["name"] if isinstance(row, sqlite3.Row) else row[1]
-                       for row in db.execute("PRAGMA table_info(supplier_invoices)").fetchall()}
+    invoice_columns = {row[1] for row in db.execute("PRAGMA table_info(supplier_invoices)").fetchall()}
     if "quantity_billed" not in invoice_columns:
         db.execute("ALTER TABLE supplier_invoices ADD COLUMN quantity_billed REAL")
 
