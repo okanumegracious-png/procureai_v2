@@ -251,6 +251,9 @@ def test_backfill_coverage_detects_missing_relationship_not_just_row_count(tmp_p
 
 
 def _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch, with_receipt_invoice=False):
+    # These focused fixtures contain one registered tenant; production is
+    # deliberately configured to require all four registered tenant databases.
+    monkeypatch.setattr(database_export, "EXPECTED_REGISTERED_TENANT_DATABASES", 1)
     import app as dashboard_module
     import main as main_module
     import procureai_store as shared_store
@@ -404,6 +407,15 @@ def test_tenant_migration_execution_is_explicit_idempotent_and_preserves_headers
         assert db.execute("SELECT COUNT(*) FROM quotation_items").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM order_items").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM item_award_decisions").fetchone()[0] == 1
+        rationale, snapshot = db.execute(
+            "SELECT buyer_rationale,system_json FROM award_explanations WHERE order_id=(SELECT id FROM orders LIMIT 1)"
+        ).fetchone()
+        assert rationale == ""
+        historical = json.loads(snapshot)
+        assert historical["source"] == "historical_record_reconstruction"
+        assert "does not infer undocumented award reasoning" in historical["limitation"]
+        assert db.execute("SELECT COUNT(*) FROM goods_receipts").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM supplier_invoices").fetchone()[0] == 0
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
@@ -489,3 +501,15 @@ def test_existing_partial_lifecycle_table_blocks_snapshot_preflight(tmp_path, mo
                    if item["table"] == "award_explanations")
     assert "buyer_rationale" in blocker["columns"]
     assert tenant.read_bytes() == before
+
+
+def test_tenant_plan_requires_all_four_registered_tenants(tmp_path, monkeypatch):
+    _master, _tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    monkeypatch.setattr(database_export, "EXPECTED_REGISTERED_TENANT_DATABASES", 4)
+
+    report = database_export.create_tenant_migration_plan()
+
+    assert report["tenant_database_count"] == 1
+    assert report["expected_tenant_database_count"] == 4
+    assert report["all_tenants_ready"] is False
+    assert report["execution_performed"] is False
