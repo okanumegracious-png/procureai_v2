@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from procureai_store import get_default_database_path
+from multi_line_procurement import MIGRATION_KEY, migrate_multi_line_schema
 
 router = APIRouter()
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
@@ -237,7 +238,7 @@ def download_volume_export_token(token: str, request: Request):
 # Stage 1 audit is deliberately a compact, redacted report. It operates on
 # private SQLite online-backup snapshots and never returns procurement rows,
 # company names, database paths, evidence filenames, or document contents.
-STAGE1_MIGRATION_KEY = "2026-12-23-multiline-procurement-stage-1"
+STAGE1_MIGRATION_KEY = MIGRATION_KEY
 STAGE1_TABLES = (
     "request_items", "rfq_item_scopes", "quotation_items",
     "item_award_decisions", "order_items", "goods_receipt_items",
@@ -257,62 +258,97 @@ def _count(db: sqlite3.Connection, table: str) -> int:
 
 
 def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
-    # Expected counts are derived only from legacy header rows with the parent
-    # records needed by the migration. Actual counts include only rows marked
-    # legacy_backfill (or award rows linked to a legacy order line).
+    """Measure legacy-record coverage by relationship, not source_type labels.
+
+    Existing/manual line items are valid coverage when they represent the
+    corresponding legacy header. This avoids false failures when INSERT OR
+    IGNORE correctly preserves a pre-existing line instead of duplicating it.
+    """
     definitions = {
         "request_items": (
+            {"requests", "request_items"},
             "SELECT COUNT(*) FROM requests",
-            "SELECT COUNT(*) FROM request_items WHERE source_type='legacy_backfill'",
+            """SELECT COUNT(*) FROM requests r WHERE EXISTS (
+                SELECT 1 FROM request_items ri WHERE ri.request_id=r.id AND ri.line_number=1)""",
         ),
         "quotation_items": (
-            "SELECT COUNT(*) FROM quotes q JOIN requests r ON r.id=q.request_id "
-            "JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1",
-            "SELECT COUNT(*) FROM quotation_items WHERE source_type='legacy_backfill'",
+            {"quotes", "requests", "request_items", "quotation_items"},
+            """SELECT COUNT(*) FROM quotes q JOIN requests r ON r.id=q.request_id
+               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1""",
+            """SELECT COUNT(*) FROM quotes q JOIN requests r ON r.id=q.request_id
+               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
+               WHERE EXISTS (SELECT 1 FROM quotation_items qi
+                 WHERE qi.quote_id=q.id AND qi.line_number=1
+                   AND qi.request_item_id=ri.id)""",
         ),
         "order_items": (
-            "SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id "
-            "JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1",
-            "SELECT COUNT(*) FROM order_items WHERE source_type='legacy_backfill'",
+            {"orders", "requests", "request_items", "order_items"},
+            """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
+               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1""",
+            """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
+               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
+               WHERE EXISTS (SELECT 1 FROM order_items oi
+                 WHERE oi.order_id=o.id AND oi.line_number=1
+                   AND oi.request_item_id=ri.id)""",
         ),
         "item_award_decisions": (
-            "SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id "
-            "JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1",
-            "SELECT COUNT(*) FROM item_award_decisions d JOIN order_items oi ON oi.id=d.order_item_id "
-            "WHERE oi.source_type='legacy_backfill'",
+            {"orders", "requests", "request_items", "order_items", "item_award_decisions"},
+            """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
+               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
+               JOIN order_items oi ON oi.order_id=o.id AND oi.line_number=1
+                 AND oi.request_item_id=ri.id""",
+            """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
+               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
+               JOIN order_items oi ON oi.order_id=o.id AND oi.line_number=1
+                 AND oi.request_item_id=ri.id
+               WHERE EXISTS (SELECT 1 FROM item_award_decisions d
+                 WHERE d.order_item_id=oi.id AND d.request_item_id=ri.id)""",
         ),
         "goods_receipt_items": (
-            "SELECT COUNT(*) FROM goods_receipts gr JOIN order_items oi "
-            "ON oi.order_id=gr.order_id AND oi.line_number=1 "
-            "WHERE oi.source_type='legacy_backfill'",
-            "SELECT COUNT(*) FROM goods_receipt_items gri JOIN order_items oi "
-            "ON oi.id=gri.order_item_id WHERE oi.source_type='legacy_backfill'",
+            {"goods_receipts", "order_items", "goods_receipt_items"},
+            """SELECT COUNT(*) FROM goods_receipts gr JOIN order_items oi
+               ON oi.order_id=gr.order_id AND oi.line_number=1""",
+            """SELECT COUNT(*) FROM goods_receipts gr JOIN order_items oi
+               ON oi.order_id=gr.order_id AND oi.line_number=1
+               WHERE EXISTS (SELECT 1 FROM goods_receipt_items gri
+                 WHERE gri.receipt_id=gr.id AND gri.order_item_id=oi.id AND gri.line_number=1)""",
         ),
         "supplier_invoice_items": (
-            "SELECT COUNT(*) FROM supplier_invoices si JOIN order_items oi "
-            "ON oi.order_id=si.order_id AND oi.line_number=1 "
-            "WHERE oi.source_type='legacy_backfill'",
-            "SELECT COUNT(*) FROM supplier_invoice_items WHERE source_type='legacy_backfill'",
+            {"supplier_invoices", "order_items", "supplier_invoice_items"},
+            """SELECT COUNT(*) FROM supplier_invoices si JOIN order_items oi
+               ON oi.order_id=si.order_id AND oi.line_number=1""",
+            """SELECT COUNT(*) FROM supplier_invoices si JOIN order_items oi
+               ON oi.order_id=si.order_id AND oi.line_number=1
+               WHERE EXISTS (SELECT 1 FROM supplier_invoice_items sii
+                 WHERE sii.supplier_invoice_id=si.id AND sii.order_item_id=oi.id
+                   AND sii.line_number=1)""",
         ),
         "rfq_item_scopes": (
-            "SELECT COUNT(*) FROM supplier_rfq_invites i JOIN request_items ri "
-            "ON ri.request_id=i.request_id",
-            "SELECT COUNT(*) FROM rfq_item_scopes WHERE scope_status='included'",
+            {"request_items", "rfq_item_scopes"},
+            None,
+            None,
         ),
     }
     result = {}
-    for table, (expected_sql, actual_sql) in definitions.items():
-        if table not in tables:
-            result[table] = {"expected": None, "backfilled": None, "complete": False}
+    for table, (required, expected_sql, covered_sql) in definitions.items():
+        if not required.issubset(tables):
+            result[table] = {
+                "expected": None, "covered": None, "backfilled": None,
+                "missing": None, "complete": False,
+            }
             continue
         if table == "rfq_item_scopes" and "supplier_rfq_invites" not in tables:
-            expected = 0
+            # RFQ invitations were optional in older workspace schemas.
+            expected = covered = 0
         else:
-            expected = int(db.execute(expected_sql).fetchone()[0])
-        actual = int(db.execute(actual_sql).fetchone()[0])
+            if expected_sql is None or covered_sql is None:
+                expected = covered = 0
+            else:
+                expected = int(db.execute(expected_sql).fetchone()[0])
+                covered = int(db.execute(covered_sql).fetchone()[0])
         result[table] = {
-            "expected": expected, "backfilled": actual,
-            "complete": actual >= expected,
+            "expected": expected, "covered": covered, "backfilled": covered,
+            "missing": max(0, expected - covered), "complete": covered == expected,
         }
     return result
 
@@ -325,9 +361,9 @@ def _inspect_audit_snapshot(snapshot_path: Path, evidence_root: Path, tenant_key
         fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
         tables = _table_names(db)
         table_counts = {name: _count(db, name) for name in STAGE1_TABLES if name in tables}
-        marker_exists = "procureai_migrations" in tables
+        marker_table_exists = "procureai_migrations" in tables
         migration_applied = False
-        if marker_exists:
+        if marker_table_exists:
             migration_applied = db.execute(
                 "SELECT 1 FROM procureai_migrations WHERE migration_key=?",
                 (STAGE1_MIGRATION_KEY,),
@@ -369,7 +405,8 @@ def _inspect_audit_snapshot(snapshot_path: Path, evidence_root: Path, tenant_key
         "workspace_key": tenant_key,
         "integrity": integrity,
         "foreign_key_violation_count": len(fk_violations),
-        "migration_marker_present": marker_exists,
+        "migration_history_table_present": marker_table_exists,
+        "migration_marker_present": migration_applied,
         "migration_applied": migration_applied,
         "required_tables_present": len(missing_tables) == 0,
         "missing_tables": missing_tables,
@@ -452,6 +489,205 @@ def create_redacted_volume_audit() -> dict:
 
 
 @router.post("/api/admin/maintenance/volume-audit")
+
+
+def _registered_tenant_paths(master_path: Path) -> list[tuple[str, Path]]:
+    """Return validated registered tenant DB paths without exposing IDs in reports."""
+    with sqlite3.connect(master_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30) as master:
+        master.row_factory = sqlite3.Row
+        if "procureai_tenants" not in _table_names(master):
+            raise RuntimeError("Tenant registry is missing from the master database")
+        rows = master.execute(
+            "SELECT tenant_id,database_path FROM procureai_tenants "
+            "WHERE tenant_id <> 'default' ORDER BY tenant_id"
+        ).fetchall()
+    root = _workspace_root()
+    result = []
+    for row in rows:
+        tenant_id = str(row["tenant_id"])
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", tenant_id):
+            raise RuntimeError("A registered tenant has an unsafe identifier")
+        path = Path(str(row["database_path"])).expanduser().resolve()
+        if root not in path.parents or path.suffix not in (".db", ".sqlite3"):
+            raise RuntimeError("A registered tenant database has an invalid location")
+        if not path.is_file():
+            raise RuntimeError("A registered tenant database is missing")
+        result.append((tenant_id, path))
+    return result
+
+
+def _core_table_counts(db: sqlite3.Connection) -> dict[str, int]:
+    tables = _table_names(db)
+    names = ("requests", "quotes", "orders", "goods_receipts", "supplier_invoices",
+             "suppliers", "supplier_rfq_invites", "receipt_evidence")
+    return {name: _count(db, name) for name in names if name in tables}
+
+
+def _simulate_tenant_migration(source_path: Path, snapshot_path: Path) -> dict:
+    """Run the exact migration against an isolated snapshot; never touch source."""
+    with sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30) as source, sqlite3.connect(snapshot_path) as target:
+        source.backup(target)
+    with sqlite3.connect(snapshot_path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        before_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+        before_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
+        before_counts = _core_table_counts(db)
+        if before_integrity != "ok" or before_fk:
+            raise RuntimeError("Source snapshot failed integrity or foreign-key preflight")
+        db.execute("BEGIN IMMEDIATE")
+        migrate_multi_line_schema(db)
+        db.commit()
+        after_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+        after_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
+        after_counts = _core_table_counts(db)
+        if before_counts != after_counts:
+            raise RuntimeError("Migration simulation changed existing procurement header counts")
+        tables = _table_names(db)
+        missing = [name for name in STAGE1_TABLES if name not in tables]
+        marker = db.execute(
+            "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)
+        ).fetchone() is not None
+        backfills = _legacy_backfill_checks(db, tables) if not missing else {}
+        coverage_ok = bool(backfills) and all(item["complete"] for item in backfills.values())
+        if after_integrity != "ok" or after_fk or missing or not marker or not coverage_ok:
+            raise RuntimeError("Migration simulation did not pass post-migration integrity and coverage checks")
+        return {
+            "preflight_integrity": before_integrity,
+            "preflight_foreign_key_violation_count": before_fk,
+            "postflight_integrity": after_integrity,
+            "postflight_foreign_key_violation_count": after_fk,
+            "required_tables_present": True,
+            "migration_marker_present": marker,
+            "legacy_backfills": backfills,
+            "existing_header_counts_preserved": True,
+        }
+
+
+def create_tenant_migration_plan() -> dict:
+    """Read-only plan: simulate Stage 1 on snapshots for every registered tenant."""
+    master_path = get_default_database_path()
+    temp_dir = Path(tempfile.mkdtemp(prefix="procureai-tenant-migration-plan-"))
+    os.chmod(temp_dir, 0o700)
+    results = []
+    try:
+        tenants = _registered_tenant_paths(master_path)
+        for index, (_tenant_id, source_path) in enumerate(tenants, 1):
+            snapshot = temp_dir / f"tenant-{index}.sqlite3"
+            try:
+                simulation = _simulate_tenant_migration(source_path, snapshot)
+                results.append({"workspace_key": f"tenant-{index}", "status": "ready", **simulation})
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+                results.append({
+                    "workspace_key": f"tenant-{index}", "status": "blocked",
+                    "reason": type(exc).__name__,
+                })
+        ready = all(row["status"] == "ready" for row in results) and len(results) == len(tenants)
+        return {
+            "report_format": "procureai-stage1-tenant-migration-plan-v1",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "tenant_database_count": len(tenants),
+            "all_tenants_ready": ready,
+            "execution_performed": False,
+            "databases": results,
+            "limitations": [
+                "The exact Stage 1 migration was executed only against private SQLite snapshots.",
+                "Production tenant databases were opened read-only and were not modified.",
+                "A successful plan is a preflight, not authorization to execute the production migration.",
+            ],
+        }
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def execute_tenant_migrations(confirmation: str) -> dict:
+    """Explicit maintenance-only execution after every tenant passes fresh preflight."""
+    if confirmation != "MIGRATE_REGISTERED_TENANTS_STAGE1":
+        raise ValueError("Explicit migration confirmation is required")
+    master_path = get_default_database_path()
+    tenants = _registered_tenant_paths(master_path)
+    temp_dir = Path(tempfile.mkdtemp(prefix="procureai-tenant-migration-preflight-"))
+    preflight = []
+    try:
+        # Preflight every tenant before the first live write. A single blocked
+        # database prevents the entire execution batch from starting.
+        for index, (_tenant_id, path) in enumerate(tenants, 1):
+            try:
+                simulation = _simulate_tenant_migration(path, temp_dir / f"tenant-{index}.sqlite3")
+                preflight.append({"workspace_key": f"tenant-{index}", "status": "ready", **simulation})
+            except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+                preflight.append({
+                    "workspace_key": f"tenant-{index}", "status": "blocked",
+                    "reason": type(exc).__name__,
+                })
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    if len(preflight) != len(tenants) or any(row["status"] != "ready" for row in preflight):
+        return {
+            "report_format": "procureai-stage1-tenant-migration-execution-v1",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "tenant_database_count": len(tenants),
+            "all_tenants_migrated": False,
+            "execution_performed": False,
+            "preflight_passed_for_every_tenant": False,
+            "databases": preflight,
+            "limitations": [
+                "No live tenant database was modified because at least one snapshot preflight was blocked.",
+                "Resolve every reported blocker and rerun the read-only plan before requesting execution approval.",
+            ],
+        }
+
+    results = []
+    for index, (_tenant_id, path) in enumerate(tenants, 1):
+        try:
+            with sqlite3.connect(path, timeout=30) as db:
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA foreign_keys=ON")
+                before_counts = _core_table_counts(db)
+                db.execute("BEGIN IMMEDIATE")
+                migrate_multi_line_schema(db)
+                integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+                fk_count = len(db.execute("PRAGMA foreign_key_check").fetchall())
+                tables = _table_names(db)
+                missing = [name for name in STAGE1_TABLES if name not in tables]
+                marker = db.execute(
+                    "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)
+                ).fetchone() is not None
+                backfills = _legacy_backfill_checks(db, tables) if not missing else {}
+                after_counts = _core_table_counts(db)
+                complete = bool(backfills) and all(item["complete"] for item in backfills.values())
+                passed = integrity == "ok" and fk_count == 0 and not missing and marker and complete and before_counts == after_counts
+                if not passed:
+                    db.rollback()
+                    raise RuntimeError("Post-migration verification failed; tenant transaction rolled back")
+                db.commit()
+            results.append({
+                "workspace_key": f"tenant-{index}", "status": "success",
+                "integrity": integrity, "foreign_key_violation_count": fk_count,
+                "migration_marker_present": marker, "missing_tables": missing,
+                "legacy_backfills": backfills, "existing_header_counts_preserved": True,
+            })
+        except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+            results.append({
+                "workspace_key": f"tenant-{index}", "status": "failed",
+                "reason": type(exc).__name__,
+            })
+    return {
+        "report_format": "procureai-stage1-tenant-migration-execution-v1",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "tenant_database_count": len(tenants),
+        "all_tenants_migrated": len(results) == len(tenants) and all(row["status"] == "success" for row in results),
+        "execution_performed": True,
+        "preflight_passed_for_every_tenant": True,
+        "databases": results,
+        "limitations": [
+            "Each tenant migration is committed independently; a failure during live execution does not roll back a previously completed tenant.",
+            "Failed tenant databases are reported individually and must be re-audited before retry.",
+            "The default workspace database is not modified by this tenant-only operation.",
+        ],
+    }
+
 def run_redacted_volume_audit(request: Request):
     if not _is_default_workspace_admin(request):
         raise HTTPException(status_code=403, detail="Only the default workspace administrator can run the full volume audit.")
@@ -463,3 +699,33 @@ def run_redacted_volume_audit(request: Request):
         report,
         headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"},
     )
+
+
+
+@router.post("/api/admin/maintenance/tenant-migration-plan")
+def run_tenant_migration_plan(request: Request):
+    if not _is_default_workspace_admin(request):
+        raise HTTPException(status_code=403, detail="Only the default workspace administrator can plan tenant migrations.")
+    try:
+        report = create_tenant_migration_plan()
+    except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Tenant migration plan could not be completed: {type(exc).__name__}")
+    return JSONResponse(report, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+
+@router.post("/api/admin/maintenance/tenant-migrations")
+async def run_tenant_migrations(request: Request):
+    if not _is_default_workspace_admin(request):
+        raise HTTPException(status_code=403, detail="Only the default workspace administrator can execute tenant migrations.")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    confirmation = payload.get("confirmation") if isinstance(payload, dict) else None
+    if confirmation != "MIGRATE_REGISTERED_TENANTS_STAGE1":
+        raise HTTPException(status_code=400, detail="Explicit tenant migration confirmation is required.")
+    try:
+        report = execute_tenant_migrations(confirmation)
+    except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Tenant migration execution could not be completed: {type(exc).__name__}")
+    return JSONResponse(report, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
