@@ -418,10 +418,11 @@ def create_redacted_volume_audit() -> dict:
                 source.backup(target)
             sources.append((tenant_id, source_path, snapshot))
 
-        for tenant_id, source_path, snapshot in sources:
-            digest = hashlib.sha256(tenant_id.encode("utf-8")).hexdigest()[:12]
+        for index, (tenant_id, source_path, snapshot) in enumerate(sources):
+            # Stable only within this report; do not expose or hash predictable tenant IDs.
+            workspace_key = "default" if tenant_id == "default" else f"tenant-{index}"
             evidence_root = Path(str(source_path) + ".delivery-evidence")
-            databases.append(_inspect_audit_snapshot(snapshot, evidence_root, "default" if tenant_id == "default" else digest))
+            databases.append(_inspect_audit_snapshot(snapshot, evidence_root, workspace_key))
 
         checks = {
             "all_registered_tenants_inspected": len(databases) == 1 + sum(1 for row in registered if str(row["tenant_id"]) != "default"),
@@ -442,7 +443,7 @@ def create_redacted_volume_audit() -> dict:
             "databases": databases,
             "limitations": [
                 "The audit reads SQLite online-backup snapshots; it does not migrate or write to production databases.",
-                "Tenant identifiers are represented by one-way fingerprints; company names, database paths, procurement rows, filenames and document contents are excluded.",
+                "Tenant identifiers are represented by report-local labels; company names, database paths, procurement rows, filenames and document contents are excluded.",
                 "Evidence file totals include files found in each workspace evidence directory; only receipt_evidence references are cross-checked.",
             ],
         }
