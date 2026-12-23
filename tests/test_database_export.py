@@ -75,3 +75,37 @@ def test_export_rejects_tenant_path_outside_workspace(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="invalid database location"):
         database_export.create_volume_export()
+
+
+def test_download_tokens_are_single_use_and_expire(tmp_path, monkeypatch):
+    archive = tmp_path / "audit.zip"
+    archive.write_bytes(b"zip")
+    temp_dir = tmp_path / "private"
+    temp_dir.mkdir()
+    now = [100.0]
+    monkeypatch.setattr(database_export.time, "monotonic", lambda: now[0])
+    token = database_export._issue_download_token(archive, temp_dir, "audit.zip")
+    assert len(token) >= 40
+    assert database_export._consume_download_token(token) == (
+        archive, temp_dir, "audit.zip", 400.0
+    )
+    assert database_export._consume_download_token(token) is None
+
+    second_dir = tmp_path / "expired-private"
+    second_dir.mkdir()
+    expired = database_export._issue_download_token(archive, second_dir, "expired.zip")
+    now[0] += database_export.DOWNLOAD_TOKEN_TTL_SECONDS + 1
+    assert database_export._consume_download_token(expired) is None
+    assert not second_dir.exists()
+
+
+def test_download_token_registry_stores_only_hashes(tmp_path):
+    archive = tmp_path / "audit.zip"
+    temp_dir = tmp_path / "private"
+    temp_dir.mkdir()
+    token = database_export._issue_download_token(archive, temp_dir, "audit.zip")
+    assert token not in database_export._download_tokens
+    assert database_export.hashlib.sha256(token.encode("utf-8")).hexdigest() in database_export._download_tokens
+    database_export._consume_download_token(token)
+    import shutil
+    shutil.rmtree(temp_dir, ignore_errors=True)
