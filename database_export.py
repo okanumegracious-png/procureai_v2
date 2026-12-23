@@ -275,8 +275,7 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         ),
         "quotation_items": (
             {"quotes", "requests", "request_items", "quotation_items"},
-            """SELECT COUNT(*) FROM quotes q JOIN requests r ON r.id=q.request_id
-               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1""",
+            """SELECT COUNT(*) FROM quotes""",
             """SELECT COUNT(*) FROM quotes q JOIN requests r ON r.id=q.request_id
                JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
                WHERE EXISTS (SELECT 1 FROM quotation_items qi
@@ -285,8 +284,7 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         ),
         "order_items": (
             {"orders", "requests", "request_items", "order_items"},
-            """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
-               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1""",
+            """SELECT COUNT(*) FROM orders""",
             """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
                JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
                WHERE EXISTS (SELECT 1 FROM order_items oi
@@ -295,10 +293,7 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         ),
         "item_award_decisions": (
             {"orders", "requests", "request_items", "order_items", "item_award_decisions"},
-            """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
-               JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
-               JOIN order_items oi ON oi.order_id=o.id AND oi.line_number=1
-                 AND oi.request_item_id=ri.id""",
+            """SELECT COUNT(*) FROM orders""",
             """SELECT COUNT(*) FROM orders o JOIN requests r ON r.id=o.request_id
                JOIN request_items ri ON ri.request_id=r.id AND ri.line_number=1
                JOIN order_items oi ON oi.order_id=o.id AND oi.line_number=1
@@ -308,8 +303,7 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         ),
         "goods_receipt_items": (
             {"goods_receipts", "order_items", "goods_receipt_items"},
-            """SELECT COUNT(*) FROM goods_receipts gr JOIN order_items oi
-               ON oi.order_id=gr.order_id AND oi.line_number=1""",
+            """SELECT COUNT(*) FROM goods_receipts""",
             """SELECT COUNT(*) FROM goods_receipts gr JOIN order_items oi
                ON oi.order_id=gr.order_id AND oi.line_number=1
                WHERE EXISTS (SELECT 1 FROM goods_receipt_items gri
@@ -317,8 +311,7 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         ),
         "supplier_invoice_items": (
             {"supplier_invoices", "order_items", "supplier_invoice_items"},
-            """SELECT COUNT(*) FROM supplier_invoices si JOIN order_items oi
-               ON oi.order_id=si.order_id AND oi.line_number=1""",
+            """SELECT COUNT(*) FROM supplier_invoices""",
             """SELECT COUNT(*) FROM supplier_invoices si JOIN order_items oi
                ON oi.order_id=si.order_id AND oi.line_number=1
                WHERE EXISTS (SELECT 1 FROM supplier_invoice_items sii
@@ -328,7 +321,7 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
         "rfq_item_scopes": (
             {"request_items", "rfq_item_scopes"},
             """SELECT COUNT(*) FROM supplier_rfq_invites i
-               JOIN request_items ri ON ri.request_id=i.request_id""",
+               LEFT JOIN request_items ri ON ri.request_id=i.request_id""",
             """SELECT COUNT(*) FROM supplier_rfq_invites i
                JOIN request_items ri ON ri.request_id=i.request_id
                WHERE EXISTS (SELECT 1 FROM rfq_item_scopes s
