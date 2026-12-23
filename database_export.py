@@ -523,35 +523,159 @@ def _core_table_counts(db: sqlite3.Connection) -> dict[str, int]:
     return {name: _count(db, name) for name in names if name in tables}
 
 
+
+
+# Exact source-schema contract consumed by Stage 1. Keep this list aligned with
+# the SELECT/INSERT statements in multi_line_procurement.migrate_multi_line_schema.
+MIGRATION_SOURCE_SCHEMA = {
+    "requests": ("id", "code", "material", "category", "additional_information", "quantity", "unit", "required_by", "created_at"),
+    "quotes": ("id", "request_id", "unit_price", "tax_rate", "freight", "lead_days", "payment_days", "created_at"),
+    "orders": ("id", "request_id", "quote_id", "quantity", "unit_price", "freight", "tax", "total", "code", "supplier_id", "status", "decision_note", "created_at"),
+    "award_explanations": ("order_id", "buyer_rationale", "recorded_by", "recorded_at"),
+    "goods_receipts": ("id", "order_id", "quantity_received", "accepted_quantity", "condition", "notes", "created_at"),
+    "supplier_invoices": ("id", "order_id", "quantity_billed", "amount", "currency", "created_at"),
+    "suppliers": ("id",),
+}
+OPTIONAL_MIGRATION_SOURCE_SCHEMA = {"supplier_rfq_invites": ("id", "request_id")}
+MIGRATION_SOURCE_OPERATIONS = {
+    "requests": "legacy request backfill: SELECT requests",
+    "quotes": "legacy quotation backfill: JOIN quotes to requests and request_items",
+    "orders": "legacy order and award backfill: JOIN orders to requests and request_items",
+    "award_explanations": "legacy award rationale lookup: SELECT award_explanations",
+    "goods_receipts": "legacy goods-receipt backfill: JOIN goods_receipts to order_items",
+    "supplier_invoices": "legacy supplier-invoice backfill: JOIN supplier_invoices to order_items",
+    "suppliers": "item-award foreign-key prerequisite: suppliers",
+    "supplier_rfq_invites": "optional RFQ-scope backfill: SELECT supplier_rfq_invites",
+}
+
+
+class TenantMigrationPreflightError(RuntimeError):
+    def __init__(self, diagnostic: dict):
+        super().__init__("Tenant migration preflight failed")
+        self.diagnostic = diagnostic
+
+
+def _migration_schema_preflight(db: sqlite3.Connection) -> dict:
+    """Inspect the snapshot schema without modifying it."""
+    tables = _table_names(db)
+    missing_tables, missing_columns = [], []
+    for table, required_columns in MIGRATION_SOURCE_SCHEMA.items():
+        if table not in tables:
+            missing_tables.append({"table": table, "required_by": MIGRATION_SOURCE_OPERATIONS[table]})
+            continue
+        present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+        absent = sorted(set(required_columns) - present)
+        if absent:
+            missing_columns.append({"table": table, "columns": absent, "required_by": MIGRATION_SOURCE_OPERATIONS[table]})
+    for table, required_columns in OPTIONAL_MIGRATION_SOURCE_SCHEMA.items():
+        if table in tables:
+            present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+            absent = sorted(set(required_columns) - present)
+            if absent:
+                missing_columns.append({"table": table, "columns": absent, "required_by": MIGRATION_SOURCE_OPERATIONS[table]})
+    return {
+        "status": "pass" if not missing_tables and not missing_columns else "blocked",
+        "missing_tables": missing_tables,
+        "missing_columns": missing_columns,
+        "optional_tables_present": sorted(set(OPTIONAL_MIGRATION_SOURCE_SCHEMA) & tables),
+    }
+
+
+def _safe_sql_operation(statement: str) -> str:
+    """Return only SQL verb + referenced schema object; never SQL values."""
+    verb_match = re.match(r"\\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA)", statement, re.I)
+    verb = verb_match.group(1).upper() if verb_match else "SQL"
+    object_match = re.search(r"\\b(?:FROM|INTO|UPDATE|TABLE|INDEX|JOIN)\\s+[\\\"\\[]?([A-Za-z_][A-Za-z0-9_]*)", statement, re.I)
+    obj = object_match.group(1) if object_match else "schema"
+    return f"{verb} {obj}"
+
+
+def _safe_sqlite_diagnostic(exc: sqlite3.Error) -> dict:
+    """Expose stable SQLite codes and allow-listed schema-only messages."""
+    raw = str(exc)
+    safe_message = "SQLite operation failed; details withheld"
+    patterns = (
+        r"no such table: [A-Za-z_][A-Za-z0-9_]*",
+        r"no such column: [A-Za-z_][A-Za-z0-9_.]*",
+        r"table [A-Za-z_][A-Za-z0-9_]* has no column named [A-Za-z_][A-Za-z0-9_]*",
+        r"UNIQUE constraint failed: [A-Za-z0-9_., ]+",
+        r"FOREIGN KEY constraint failed",
+        r"NOT NULL constraint failed: [A-Za-z0-9_.]+",
+        r"CHECK constraint failed(?:: [A-Za-z_][A-Za-z0-9_]*)?",
+        r"database is locked",
+        r"database schema is locked",
+        r"database disk image is malformed",
+        r"attempt to write a readonly database",
+    )
+    for pattern in patterns:
+        match = re.fullmatch(pattern, raw, re.I)
+        if match:
+            safe_message = match.group(0)
+            break
+    return {
+        "sqlite_errorcode": getattr(exc, "sqlite_errorcode", None),
+        "sqlite_errorname": getattr(exc, "sqlite_errorname", None),
+        "diagnostic_message": safe_message,
+    }
+
 def _simulate_tenant_migration(source_path: Path, snapshot_path: Path) -> dict:
     """Run the exact migration against an isolated snapshot; never touch source."""
     with sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30) as source, sqlite3.connect(snapshot_path) as target:
         source.backup(target)
+    trace = []
     with sqlite3.connect(snapshot_path) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         before_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
         before_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
         before_counts = _core_table_counts(db)
+        schema = _migration_schema_preflight(db)
         if before_integrity != "ok" or before_fk:
-            raise RuntimeError("Source snapshot failed integrity or foreign-key preflight")
-        db.execute("BEGIN IMMEDIATE")
-        migrate_multi_line_schema(db)
-        db.commit()
+            raise TenantMigrationPreflightError({
+                "failing_operation": "source snapshot integrity/foreign-key preflight",
+                "diagnostic_message": "Source snapshot failed integrity or foreign-key preflight",
+                "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
+            })
+        if schema["status"] != "pass":
+            first = (schema["missing_tables"] or schema["missing_columns"])[0]
+            raise TenantMigrationPreflightError({
+                "failing_operation": first["required_by"],
+                "diagnostic_message": "Required source schema is missing; migration simulation was not started",
+                "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
+            })
+        db.set_trace_callback(lambda statement: trace.append(_safe_sql_operation(statement)))
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            migrate_multi_line_schema(db)
+            db.commit()
+        except sqlite3.Error as exc:
+            db.rollback()
+            diagnostic = _safe_sqlite_diagnostic(exc)
+            diagnostic.update({"failing_operation": trace[-1] if trace else "SQLite migration operation",
+                               "schema_preflight": schema})
+            raise TenantMigrationPreflightError(diagnostic) from None
+        finally:
+            db.set_trace_callback(None)
         after_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
         after_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
         after_counts = _core_table_counts(db)
         if before_counts != after_counts:
-            raise RuntimeError("Migration simulation changed existing procurement header counts")
+            raise TenantMigrationPreflightError({
+                "failing_operation": "post-migration legacy header-count comparison",
+                "diagnostic_message": "Migration simulation changed existing procurement header counts",
+                "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
+            })
         tables = _table_names(db)
         missing = [name for name in STAGE1_TABLES if name not in tables]
-        marker = db.execute(
-            "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)
-        ).fetchone() is not None
+        marker = db.execute("SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)).fetchone() is not None
         backfills = _legacy_backfill_checks(db, tables) if not missing else {}
         coverage_ok = bool(backfills) and all(item["complete"] for item in backfills.values())
         if after_integrity != "ok" or after_fk or missing or not marker or not coverage_ok:
-            raise RuntimeError("Migration simulation did not pass post-migration integrity and coverage checks")
+            raise TenantMigrationPreflightError({
+                "failing_operation": "post-migration schema, marker, integrity, foreign-key and coverage verification",
+                "diagnostic_message": "Migration simulation did not pass post-migration verification",
+                "sqlite_errorcode": None, "sqlite_errorname": None, "schema_preflight": schema,
+            })
         return {
             "preflight_integrity": before_integrity,
             "preflight_foreign_key_violation_count": before_fk,
@@ -559,10 +683,10 @@ def _simulate_tenant_migration(source_path: Path, snapshot_path: Path) -> dict:
             "postflight_foreign_key_violation_count": after_fk,
             "required_tables_present": True,
             "migration_marker_present": marker,
+            "schema_preflight": schema,
             "legacy_backfills": backfills,
             "existing_header_counts_preserved": True,
         }
-
 
 def create_tenant_migration_plan() -> dict:
     """Read-only plan: simulate Stage 1 on snapshots for every registered tenant."""
@@ -577,10 +701,22 @@ def create_tenant_migration_plan() -> dict:
             try:
                 simulation = _simulate_tenant_migration(source_path, snapshot)
                 results.append({"workspace_key": f"tenant-{index}", "status": "ready", **simulation})
+            except TenantMigrationPreflightError as exc:
+                results.append({
+                    "workspace_key": f"tenant-{index}", "status": "blocked",
+                    "reason": "SchemaPrerequisiteError" if exc.diagnostic.get("schema_preflight", {}).get("status") == "blocked" else "MigrationSimulationError",
+                    **exc.diagnostic,
+                })
             except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+                diagnostic = _safe_sqlite_diagnostic(exc) if isinstance(exc, sqlite3.Error) else {
+                    "sqlite_errorcode": None, "sqlite_errorname": None,
+                    "diagnostic_message": "Snapshot or migration preflight failed; details withheld",
+                }
                 results.append({
                     "workspace_key": f"tenant-{index}", "status": "blocked",
                     "reason": type(exc).__name__,
+                    "failing_operation": "tenant snapshot or migration preflight",
+                    **diagnostic,
                 })
         ready = all(row["status"] == "ready" for row in results) and len(results) == len(tenants)
         return {
