@@ -8,11 +8,15 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
+import hashlib
+import secrets
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from procureai_store import get_default_database_path
@@ -149,18 +153,82 @@ def create_volume_export() -> tuple[Path, Path, str]:
         raise
 
 
+# Tickets are process-local, short-lived and single-use. Production currently runs
+# one Railway replica; a restart invalidates outstanding tickets rather than exposing
+# a durable download URL. Only token hashes are retained in memory.
+DOWNLOAD_TOKEN_TTL_SECONDS = 300
+_download_tokens: dict[str, tuple[Path, Path, str, float]] = {}
+_download_tokens_lock = threading.Lock()
+
+
+def _purge_expired_download_tokens(now: float | None = None) -> None:
+    current = time.monotonic() if now is None else now
+    expired = []
+    for digest, record in list(_download_tokens.items()):
+        if record[3] <= current:
+            expired.append(_download_tokens.pop(digest))
+    for _, temp_dir, _, _ in expired:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _issue_download_token(archive_path: Path, temp_dir: Path, filename: str) -> str:
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with _download_tokens_lock:
+        _purge_expired_download_tokens()
+        _download_tokens[digest] = (archive_path, temp_dir, filename, time.monotonic() + DOWNLOAD_TOKEN_TTL_SECONDS)
+    return token
+
+
+def _consume_download_token(token: str):
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with _download_tokens_lock:
+        _purge_expired_download_tokens()
+        return _download_tokens.pop(digest, None)
+
+
+def _is_default_workspace_admin(request: Request) -> bool:
+    return (
+        getattr(request.state, "auth_tenant_id", None) == "default"
+        and getattr(request.state, "auth_role", None) == "admin"
+    )
+
+
 @router.post("/api/admin/maintenance/volume-export")
-def download_volume_export(request: Request):
-    # This endpoint is intentionally restricted to the default workspace admin:
-    # tenant admins must never be able to export other companies' databases.
-    if getattr(request.state, "auth_tenant_id", None) != "default" or getattr(request.state, "auth_role", None) != "admin":
+def create_volume_export_download(request: Request):
+    # POST is protected by the application's session and CSRF middleware.
+    if not _is_default_workspace_admin(request):
         raise HTTPException(status_code=403, detail="Only the default workspace administrator can export the full volume.")
     try:
         archive_path, temp_dir, filename = create_volume_export()
+        token = _issue_download_token(archive_path, temp_dir, filename)
     except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f"Volume export could not be completed: {type(exc).__name__}")
+    return JSONResponse(
+        {"download_url": f"/api/admin/maintenance/volume-export/{token}",
+         "filename": filename, "expires_in_seconds": DOWNLOAD_TOKEN_TTL_SECONDS},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+@router.get("/api/admin/maintenance/volume-export/{token}")
+def download_volume_export_token(token: str, request: Request):
+    # The one-time ticket is an additional authorization layer; the active
+    # default-workspace admin session is checked again on the native GET.
+    if not _is_default_workspace_admin(request):
+        raise HTTPException(status_code=403, detail="Only the default workspace administrator can download the full volume.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{40,100}", token):
+        raise HTTPException(status_code=404, detail="This export link is invalid or has expired.")
+    record = _consume_download_token(token)
+    if record is None:
+        raise HTTPException(status_code=404, detail="This export link is invalid, expired or already used.")
+    archive_path, temp_dir, filename, _expires_at = record
+    if not archive_path.is_file():
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise HTTPException(status_code=410, detail="This export archive is no longer available.")
     return FileResponse(
         archive_path, media_type="application/zip", filename=filename,
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache",
+                 "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"},
         background=BackgroundTask(shutil.rmtree, temp_dir, ignore_errors=True),
     )
