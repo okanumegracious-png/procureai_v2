@@ -695,10 +695,20 @@ def _safe_sql_operation(statement: str) -> str:
     """Return only SQL verb + referenced schema object; never SQL values."""
     verb_match = re.match(r"\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA)", statement, re.I)
     verb = verb_match.group(1).upper() if verb_match else "SQL"
-    object_match = re.search(r'\b(?:FROM|INTO|UPDATE|TABLE|INDEX|JOIN)\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)', statement, re.I)
+    if verb in ("CREATE", "DROP"):
+        object_match = re.search(
+            r"\b(?:TABLE|INDEX)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?["\[]?([A-Za-z_][A-Za-z0-9_]*)",
+            statement, re.I,
+        )
+    elif verb == "ALTER":
+        object_match = re.search(r"\bTABLE\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)", statement, re.I)
+    else:
+        object_match = re.search(
+            r'\b(?:FROM|INTO|UPDATE|JOIN)\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)',
+            statement, re.I,
+        )
     obj = object_match.group(1) if object_match else "schema"
     return f"{verb} {obj}"
-
 
 def _safe_sqlite_diagnostic(exc: sqlite3.Error) -> dict:
     """Expose stable SQLite codes and allow-listed schema-only messages."""
