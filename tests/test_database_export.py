@@ -123,12 +123,12 @@ def _make_empty_stage1_database(path: Path):
         CREATE TABLE supplier_invoices(id INTEGER PRIMARY KEY, order_id INTEGER);
         CREATE TABLE supplier_rfq_invites(id INTEGER PRIMARY KEY, request_id INTEGER);
         CREATE TABLE request_items(id INTEGER PRIMARY KEY, source_type TEXT, request_id INTEGER, line_number INTEGER);
-        CREATE TABLE rfq_item_scopes(id INTEGER PRIMARY KEY, scope_status TEXT);
-        CREATE TABLE quotation_items(id INTEGER PRIMARY KEY, source_type TEXT);
-        CREATE TABLE item_award_decisions(id INTEGER PRIMARY KEY, order_item_id INTEGER);
-        CREATE TABLE order_items(id INTEGER PRIMARY KEY, source_type TEXT, order_id INTEGER, line_number INTEGER);
-        CREATE TABLE goods_receipt_items(id INTEGER PRIMARY KEY, order_item_id INTEGER);
-        CREATE TABLE supplier_invoice_items(id INTEGER PRIMARY KEY, source_type TEXT);
+        CREATE TABLE rfq_item_scopes(id INTEGER PRIMARY KEY, invitation_id INTEGER, request_item_id INTEGER, scope_status TEXT);
+        CREATE TABLE quotation_items(id INTEGER PRIMARY KEY, quote_id INTEGER, request_item_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE item_award_decisions(id INTEGER PRIMARY KEY, order_item_id INTEGER, request_item_id INTEGER);
+        CREATE TABLE order_items(id INTEGER PRIMARY KEY, source_type TEXT, order_id INTEGER, request_item_id INTEGER, line_number INTEGER);
+        CREATE TABLE goods_receipt_items(id INTEGER PRIMARY KEY, receipt_id INTEGER, order_item_id INTEGER, line_number INTEGER);
+        CREATE TABLE supplier_invoice_items(id INTEGER PRIMARY KEY, supplier_invoice_id INTEGER, order_item_id INTEGER, line_number INTEGER);
         CREATE TABLE receipt_evidence(id INTEGER PRIMARY KEY, stored_filename TEXT);
         """)
         db.execute(
@@ -187,3 +187,64 @@ def test_redacted_audit_reports_missing_stage1_migration(tmp_path, monkeypatch):
     assert report["overall_status"] == "attention_required"
     assert report["checks"]["migration_applied_in_every_database"] is False
     assert report["checks"]["all_seven_tables_present_in_every_database"] is False
+
+
+def test_backfill_coverage_counts_existing_manual_quotation_line_as_covered(tmp_path):
+    path = tmp_path / "coverage.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+        CREATE TABLE requests(id INTEGER PRIMARY KEY);
+        CREATE TABLE quotes(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE orders(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE goods_receipts(id INTEGER PRIMARY KEY, order_id INTEGER);
+        CREATE TABLE supplier_invoices(id INTEGER PRIMARY KEY, order_id INTEGER);
+        CREATE TABLE supplier_rfq_invites(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE request_items(id INTEGER PRIMARY KEY, request_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE quotation_items(id INTEGER PRIMARY KEY, quote_id INTEGER, request_item_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE order_items(id INTEGER PRIMARY KEY, order_id INTEGER, request_item_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE item_award_decisions(id INTEGER PRIMARY KEY, order_item_id INTEGER, request_item_id INTEGER);
+        CREATE TABLE goods_receipt_items(id INTEGER PRIMARY KEY, receipt_id INTEGER, order_item_id INTEGER, line_number INTEGER);
+        CREATE TABLE supplier_invoice_items(id INTEGER PRIMARY KEY, supplier_invoice_id INTEGER, order_item_id INTEGER, line_number INTEGER);
+        CREATE TABLE rfq_item_scopes(id INTEGER PRIMARY KEY, invitation_id INTEGER, request_item_id INTEGER, scope_status TEXT);
+        INSERT INTO requests VALUES(1);
+        INSERT INTO quotes VALUES(1,1);
+        INSERT INTO request_items VALUES(1,1,1,'legacy_backfill');
+        INSERT INTO quotation_items VALUES(1,1,1,1,'manual');
+        """)
+        result = database_export._legacy_backfill_checks(
+            db, database_export._table_names(db)
+        )
+    assert result["quotation_items"] == {
+        "expected": 1, "covered": 1, "backfilled": 1, "missing": 0, "complete": True
+    }
+
+
+def test_backfill_coverage_detects_missing_relationship_not_just_row_count(tmp_path):
+    path = tmp_path / "coverage.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+        CREATE TABLE requests(id INTEGER PRIMARY KEY);
+        CREATE TABLE quotes(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE orders(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE goods_receipts(id INTEGER PRIMARY KEY, order_id INTEGER);
+        CREATE TABLE supplier_invoices(id INTEGER PRIMARY KEY, order_id INTEGER);
+        CREATE TABLE supplier_rfq_invites(id INTEGER PRIMARY KEY, request_id INTEGER);
+        CREATE TABLE request_items(id INTEGER PRIMARY KEY, request_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE quotation_items(id INTEGER PRIMARY KEY, quote_id INTEGER, request_item_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE order_items(id INTEGER PRIMARY KEY, order_id INTEGER, request_item_id INTEGER, line_number INTEGER, source_type TEXT);
+        CREATE TABLE item_award_decisions(id INTEGER PRIMARY KEY, order_item_id INTEGER, request_item_id INTEGER);
+        CREATE TABLE goods_receipt_items(id INTEGER PRIMARY KEY, receipt_id INTEGER, order_item_id INTEGER, line_number INTEGER);
+        CREATE TABLE supplier_invoice_items(id INTEGER PRIMARY KEY, supplier_invoice_id INTEGER, order_item_id INTEGER, line_number INTEGER);
+        CREATE TABLE rfq_item_scopes(id INTEGER PRIMARY KEY, invitation_id INTEGER, request_item_id INTEGER, scope_status TEXT);
+        INSERT INTO requests VALUES(1);
+        INSERT INTO quotes VALUES(1,1);
+        INSERT INTO request_items VALUES(1,1,1,'legacy_backfill');
+        INSERT INTO quotation_items VALUES(1,999,1,1,'legacy_backfill');
+        """)
+        result = database_export._legacy_backfill_checks(
+            db, database_export._table_names(db)
+        )
+    assert result["quotation_items"]["expected"] == 1
+    assert result["quotation_items"]["covered"] == 0
+    assert result["quotation_items"]["missing"] == 1
+    assert result["quotation_items"]["complete"] is False
