@@ -52,6 +52,7 @@ from mlops.customer_data import router as customer_data_router
 from billing import (router as billing_router, init_billing_store, create_trial_in_transaction,
                     consume_invoice_credit, release_invoice_credit)
 from procurement_lifecycle import router as procurement_lifecycle_router, init_lifecycle_store
+from database_export import router as database_export_router
 
 API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
@@ -71,6 +72,7 @@ app.include_router(billing_router)
 app.include_router(mlops_router)
 app.include_router(customer_data_router)
 app.include_router(procurement_lifecycle_router)
+app.include_router(database_export_router)
 allowed_origins = [v.strip().rstrip("/") for v in os.getenv("FRONTEND_URL", "http://localhost:3000,http://127.0.0.1:3000").split(",") if v.strip()]
 SESSION_COOKIE = "procureai_session"
 CSRF_COOKIE = "procureai_csrf"
