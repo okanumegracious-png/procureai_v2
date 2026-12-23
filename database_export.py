@@ -25,6 +25,7 @@ from procurement_lifecycle import initialize_lifecycle_schema
 
 router = APIRouter()
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
+EXPECTED_REGISTERED_TENANT_DATABASES = 4
 
 
 def _workspace_root() -> Path:
@@ -875,11 +876,14 @@ def create_tenant_migration_plan() -> dict:
                     "failing_operation": "tenant snapshot or migration preflight",
                     **diagnostic,
                 })
-        ready = all(row["status"] == "ready" for row in results) and len(results) == len(tenants)
+        ready = (len(tenants) == EXPECTED_REGISTERED_TENANT_DATABASES
+                 and len(results) == len(tenants)
+                 and all(row["status"] == "ready" for row in results))
         return {
             "report_format": "procureai-stage1-tenant-migration-plan-v2",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "tenant_database_count": len(tenants),
+            "expected_tenant_database_count": EXPECTED_REGISTERED_TENANT_DATABASES,
             "all_tenants_ready": ready,
             "execution_performed": False,
             "databases": results,
@@ -922,11 +926,14 @@ def execute_tenant_migrations(confirmation: str) -> dict:
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    if len(preflight) != len(tenants) or any(row["status"] != "ready" for row in preflight):
+    if (len(tenants) != EXPECTED_REGISTERED_TENANT_DATABASES
+            or len(preflight) != len(tenants)
+            or any(row["status"] != "ready" for row in preflight)):
         return {
             "report_format": "procureai-stage1-tenant-migration-execution-v2",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "tenant_database_count": len(tenants),
+            "expected_tenant_database_count": EXPECTED_REGISTERED_TENANT_DATABASES,
             "all_tenants_migrated": False,
             "execution_performed": False,
             "preflight_passed_for_every_tenant": False,
@@ -1020,6 +1027,7 @@ def execute_tenant_migrations(confirmation: str) -> dict:
         "report_format": "procureai-stage1-tenant-migration-execution-v2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "tenant_database_count": len(tenants),
+        "expected_tenant_database_count": EXPECTED_REGISTERED_TENANT_DATABASES,
         "all_tenants_migrated": all_migrated,
         "execution_performed": True,
         "preflight_passed_for_every_tenant": True,
