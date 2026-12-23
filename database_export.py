@@ -537,6 +537,16 @@ MIGRATION_SOURCE_SCHEMA = {
     "suppliers": ("id",),
 }
 OPTIONAL_MIGRATION_SOURCE_SCHEMA = {"supplier_rfq_invites": ("id", "request_id")}
+EXISTING_STAGE1_TABLE_SCHEMA = {
+    "procureai_migrations": ("migration_key", "applied_at"),
+    "request_items": ("id", "request_id", "line_number", "item_code", "description", "category", "specification", "quantity", "unit", "required_by", "currency", "source_type", "source_snapshot_json", "created_by", "created_at", "updated_at"),
+    "rfq_item_scopes": ("id", "invitation_id", "request_item_id", "scope_status", "created_at"),
+    "quotation_items": ("id", "quote_id", "line_number", "request_item_id", "alternative_to_request_item_id", "description", "specification", "quantity_quoted", "unit", "unit_price", "freight_amount", "tax_rate", "tax_amount", "line_subtotal", "line_total", "currency", "delivery_days", "payment_days", "line_status", "source_type", "source_snapshot_json", "created_at", "updated_at"),
+    "order_items": ("id", "order_id", "line_number", "request_item_id", "quote_item_id", "description", "specification", "quantity", "unit", "unit_price", "freight_amount", "tax_amount", "discount_amount", "line_total", "currency", "source_type", "source_snapshot_json", "created_at", "updated_at"),
+    "item_award_decisions": ("id", "request_item_id", "quote_item_id", "order_item_id", "supplier_id", "awarded_quantity", "status", "rationale", "decided_by", "decided_at", "created_at"),
+    "goods_receipt_items": ("id", "receipt_id", "order_item_id", "line_number", "quantity_received", "accepted_quantity", "rejected_quantity", "condition", "notes", "created_at"),
+    "supplier_invoice_items": ("id", "supplier_invoice_id", "order_item_id", "line_number", "quantity_billed", "unit_price", "line_amount", "tax_amount", "freight_amount", "discount_amount", "currency", "source_type", "source_snapshot_json", "created_at"),
+}
 MIGRATION_SOURCE_OPERATIONS = {
     "requests": "legacy request backfill: SELECT requests",
     "quotes": "legacy quotation backfill: JOIN quotes to requests and request_items",
@@ -573,6 +583,15 @@ def _migration_schema_preflight(db: sqlite3.Connection) -> dict:
             absent = sorted(set(required_columns) - present)
             if absent:
                 missing_columns.append({"table": table, "columns": absent, "required_by": MIGRATION_SOURCE_OPERATIONS[table]})
+    for table, required_columns in EXISTING_STAGE1_TABLE_SCHEMA.items():
+        if table in tables:
+            present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+            absent = sorted(set(required_columns) - present)
+            if absent:
+                missing_columns.append({
+                    "table": table, "columns": absent,
+                    "required_by": "existing Stage 1 table compatibility",
+                })
     return {
         "status": "pass" if not missing_tables and not missing_columns else "blocked",
         "missing_tables": missing_tables,
