@@ -684,7 +684,7 @@ def run_tenant_migration_plan(request: Request):
 
 
 @router.post("/api/admin/maintenance/tenant-migrations")
-async def run_tenant_migrations(request: Request):
+async async def run_tenant_migrations(request: Request):
     if not _is_default_workspace_admin(request):
         raise HTTPException(status_code=403, detail="Only the default workspace administrator can execute tenant migrations.")
     try:
