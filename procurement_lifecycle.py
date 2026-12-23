@@ -18,81 +18,112 @@ ALLOWED={"image/jpeg":".jpg","image/png":".png","image/webp":".webp","applicatio
 def now():
     return datetime.utcnow().isoformat(timespec="seconds")+"Z"
 
-def init_lifecycle_store():
-    with dashboard_module.connect() as db:
-        db.executescript("""
-        CREATE TABLE IF NOT EXISTS quotation_evaluations(
+def initialize_lifecycle_schema(db):
+    """Create lifecycle prerequisites and reconstruct only documented historical facts.
+
+    This function deliberately does not commit. Maintenance callers can run it
+    inside the same transaction as the Stage 1 line-item migration.
+    """
+    statements = [
+        """CREATE TABLE IF NOT EXISTS quotation_evaluations(
           id INTEGER PRIMARY KEY AUTOINCREMENT, quote_id INTEGER NOT NULL UNIQUE REFERENCES quotes(id),
           request_id INTEGER NOT NULL REFERENCES requests(id),
           technical_status TEXT NOT NULL CHECK(technical_status IN ('compliant','deviation','non_compliant','pending')),
-          notes TEXT NOT NULL, reviewed_by TEXT NOT NULL, reviewed_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS quotation_evaluation_criteria(
+          notes TEXT NOT NULL, reviewed_by TEXT NOT NULL, reviewed_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS quotation_evaluation_criteria(
           id INTEGER PRIMARY KEY AUTOINCREMENT, evaluation_id INTEGER NOT NULL REFERENCES quotation_evaluations(id) ON DELETE CASCADE,
           criterion TEXT NOT NULL, mandatory INTEGER NOT NULL CHECK(mandatory IN (0,1)),
           result TEXT NOT NULL CHECK(result IN ('pass','deviation','fail')), evidence TEXT NOT NULL DEFAULT '',
-          UNIQUE(evaluation_id,criterion));
-        CREATE TABLE IF NOT EXISTS award_explanations(
+          UNIQUE(evaluation_id,criterion))""",
+        """CREATE TABLE IF NOT EXISTS award_explanations(
           order_id INTEGER PRIMARY KEY REFERENCES orders(id), quote_id INTEGER REFERENCES quotes(id),
           system_json TEXT NOT NULL, buyer_rationale TEXT NOT NULL DEFAULT '',
-          recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS goods_receipts(
+          recorded_by TEXT NOT NULL, recorded_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS goods_receipts(
           id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id),
           receipt_number TEXT NOT NULL UNIQUE, delivery_date TEXT NOT NULL, received_by TEXT NOT NULL,
           delivery_note_number TEXT NOT NULL DEFAULT '',
           condition TEXT NOT NULL CHECK(condition IN ('intact','damaged','expired','mixed','rejected')),
           notes TEXT NOT NULL DEFAULT '', quantity_received REAL NOT NULL CHECK(quantity_received>0),
           accepted_quantity REAL NOT NULL CHECK(accepted_quantity>=0), quantity_variance REAL NOT NULL,
-          created_by TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS idx_goods_receipts_order ON goods_receipts(order_id,delivery_date);
-        CREATE TABLE IF NOT EXISTS receipt_evidence(
+          created_by TEXT NOT NULL, created_at TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_goods_receipts_order ON goods_receipts(order_id,delivery_date)",
+        """CREATE TABLE IF NOT EXISTS receipt_evidence(
           id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_id INTEGER NOT NULL REFERENCES goods_receipts(id) ON DELETE CASCADE,
           original_filename TEXT NOT NULL, stored_filename TEXT NOT NULL UNIQUE, content_type TEXT NOT NULL,
-          size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS supplier_invoices(
+          size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS supplier_invoices(
           id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id),
           invoice_number TEXT NOT NULL, invoice_date TEXT NOT NULL, due_date TEXT NOT NULL,
           amount REAL NOT NULL CHECK(amount>=0), quantity_billed REAL, currency TEXT NOT NULL DEFAULT 'NGN',
           notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'received'
             CHECK(status IN ('received','matched','exception','paid','void')),
-          created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(order_id,invoice_number));
-        CREATE TABLE IF NOT EXISTS invoice_reconciliations(
+          created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(order_id,invoice_number))""",
+        """CREATE TABLE IF NOT EXISTS invoice_reconciliations(
           id INTEGER PRIMARY KEY AUTOINCREMENT, supplier_invoice_id INTEGER NOT NULL UNIQUE REFERENCES supplier_invoices(id),
           order_id INTEGER NOT NULL REFERENCES orders(id), ordered_quantity REAL NOT NULL,
           received_quantity REAL NOT NULL, accepted_quantity REAL NOT NULL, po_value REAL NOT NULL,
           received_value REAL NOT NULL, invoice_value REAL NOT NULL, amount_variance REAL NOT NULL,
-          status TEXT NOT NULL, details_json TEXT NOT NULL, reviewed_by TEXT NOT NULL, reviewed_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS supplier_invoice_approvals(
+          status TEXT NOT NULL, details_json TEXT NOT NULL, reviewed_by TEXT NOT NULL, reviewed_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS supplier_invoice_approvals(
           supplier_invoice_id INTEGER PRIMARY KEY REFERENCES supplier_invoices(id) ON DELETE CASCADE,
           order_id INTEGER NOT NULL REFERENCES orders(id),
           status TEXT NOT NULL CHECK(status IN ('approved','held','paid')),
           approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT,
           paid_by TEXT NOT NULL DEFAULT '', paid_at TEXT,
-          note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS procurement_lifecycle_events(
+          note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS procurement_lifecycle_events(
           id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL REFERENCES requests(id),
           entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, event_type TEXT NOT NULL,
-          actor TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS idx_lifecycle_events_request ON procurement_lifecycle_events(request_id,created_at,id);
-        """)
-        invoice_columns={row["name"] for row in db.execute("PRAGMA table_info(supplier_invoices)").fetchall()}
-        if "quantity_billed" not in invoice_columns:
-            db.execute("ALTER TABLE supplier_invoices ADD COLUMN quantity_billed REAL")
-        # Preserve historic orders; explicitly label reconstructed explanations as incomplete.
-        for o in db.execute("""SELECT o.id,o.quote_id,o.request_id,o.decision_note,o.quantity,
-          q.technical_status,q.unit_price,q.freight,q.tax_rate,q.lead_days,q.payment_days,
-          r.material,s.name supplier FROM orders o JOIN requests r ON r.id=o.request_id
-          JOIN suppliers s ON s.id=o.supplier_id LEFT JOIN quotes q ON q.id=o.quote_id
-          WHERE NOT EXISTS(SELECT 1 FROM award_explanations a WHERE a.order_id=o.id)""").fetchall():
-            data={"source":"historical_record_reconstruction","supplier":o["supplier"],"material":o["material"],
-              "quantity":o["quantity"],"quote_id":o["quote_id"],"technical_status":o["technical_status"] or "unknown",
-              "commercial_inputs":{"unit_price":o["unit_price"],"freight":o["freight"],"tax_rate":o["tax_rate"],
-                "lead_days":o["lead_days"],"payment_days":o["payment_days"]},
-              "original_order_note":o["decision_note"] or "",
-              "limitation":"This reconstructs recorded inputs; it does not infer undocumented award reasoning."}
-            db.execute("INSERT INTO award_explanations VALUES(?,?,?,?,?,?)",
-              (o["id"],o["quote_id"],json.dumps(data,sort_keys=True),"","system migration",now()))
+          actor TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS idx_lifecycle_events_request ON procurement_lifecycle_events(request_id,created_at,id)",
+    ]
+    for statement in statements:
+        db.execute(statement)
 
+    invoice_columns = {row[1] for row in db.execute("PRAGMA table_info(supplier_invoices)").fetchall()}
+    if "quantity_billed" not in invoice_columns:
+        db.execute("ALTER TABLE supplier_invoices ADD COLUMN quantity_billed REAL")
+
+    # Historical reconstruction stores only recorded order/quote inputs.
+    # It intentionally leaves buyer_rationale empty and explicitly disclaims
+    # undocumented reasoning; no receipt or invoice facts are invented.
+    reconstructed = 0
+    quote_columns = {row[1] for row in db.execute("PRAGMA table_info(quotes)").fetchall()}
+    technical_status_expression = "q.technical_status" if "technical_status" in quote_columns else "'unknown'"
+    for order in db.execute(f"""SELECT o.id,o.quote_id,o.request_id,o.decision_note,o.quantity,
+        {technical_status_expression} AS technical_status,
+        q.unit_price,q.freight,q.tax_rate,q.lead_days,q.payment_days,
+        r.material,s.name supplier FROM orders o JOIN requests r ON r.id=o.request_id
+        JOIN suppliers s ON s.id=o.supplier_id LEFT JOIN quotes q ON q.id=o.quote_id
+        WHERE NOT EXISTS(SELECT 1 FROM award_explanations a WHERE a.order_id=o.id)""").fetchall():
+        data = {
+            "source": "historical_record_reconstruction",
+            "supplier": order["supplier"], "material": order["material"],
+            "quantity": order["quantity"], "quote_id": order["quote_id"],
+            "technical_status": order["technical_status"] or "unknown",
+            "commercial_inputs": {
+                "unit_price": order["unit_price"], "freight": order["freight"],
+                "tax_rate": order["tax_rate"], "lead_days": order["lead_days"],
+                "payment_days": order["payment_days"],
+            },
+            "original_order_note": order["decision_note"] or "",
+            "limitation": "This reconstructs recorded inputs; it does not infer undocumented award reasoning.",
+        }
+        cursor = db.execute(
+            """INSERT OR IGNORE INTO award_explanations
+               (order_id,quote_id,system_json,buyer_rationale,recorded_by,recorded_at)
+               VALUES(?,?,?,?,?,?)""",
+            (order["id"], order["quote_id"], json.dumps(data, sort_keys=True),
+             "", "system migration", now()),
+        )
+        reconstructed += max(0, cursor.rowcount)
+    return {"historical_award_explanations_reconstructed": reconstructed}
+
+
+def init_lifecycle_store():
+    with dashboard_module.connect() as db:
+        initialize_lifecycle_schema(db)
         from multi_line_procurement import migrate_multi_line_schema
         migrate_multi_line_schema(db)
 
