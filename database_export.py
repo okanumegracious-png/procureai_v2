@@ -530,7 +530,7 @@ def _core_table_counts(db: sqlite3.Connection) -> dict[str, int]:
 # rebuilt: incompatible columns block the plan.
 MIGRATION_SOURCE_SCHEMA = {
     "requests": ("id", "code", "material", "category", "additional_information", "quantity", "unit", "required_by", "created_at"),
-    "quotes": ("id", "request_id", "unit_price", "tax_rate", "freight", "lead_days", "payment_days", "technical_status", "created_at"),
+    "quotes": ("id", "request_id", "unit_price", "tax_rate", "freight", "lead_days", "payment_days", "created_at"),
     "orders": ("id", "request_id", "quote_id", "quantity", "unit_price", "freight", "tax", "total", "code", "supplier_id", "status", "decision_note", "created_at"),
     "suppliers": ("id", "name"),
 }
@@ -541,6 +541,7 @@ MIGRATION_SOURCE_OPERATIONS = {
     "suppliers": "historical award reconstruction and item-award foreign-key prerequisite: suppliers",
 }
 OPTIONAL_MIGRATION_SOURCE_SCHEMA = {"supplier_rfq_invites": ("id", "request_id")}
+OPTIONAL_LIFECYCLE_SOURCE_COLUMNS = {"quotes": ("technical_status",)}
 LIFECYCLE_TABLE_SCHEMA = {
     "quotation_evaluations": ("id", "quote_id", "request_id", "technical_status", "notes", "reviewed_by", "reviewed_at"),
     "quotation_evaluation_criteria": ("id", "evaluation_id", "criterion", "mandatory", "result", "evidence"),
@@ -618,6 +619,15 @@ def _migration_schema_preflight(db: sqlite3.Connection) -> dict:
                 missing_columns.append({"table": table, "columns": absent,
                                         "required_by": "existing Stage 1 table compatibility"})
 
+    optional_source_columns_missing = []
+    for table, optional_columns in OPTIONAL_LIFECYCLE_SOURCE_COLUMNS.items():
+        if table in tables:
+            present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+            optional_source_columns_missing.extend(
+                {"table": table, "column": column, "fallback": "unknown"}
+                for column in optional_columns if column not in present
+            )
+
     lifecycle_tables_to_create = sorted(set(LIFECYCLE_TABLES) - tables)
     additive_columns_to_add = [
         {"table": table, "column": column}
@@ -632,6 +642,7 @@ def _migration_schema_preflight(db: sqlite3.Connection) -> dict:
         "verified_parent_tables": sorted(set(MIGRATION_SOURCE_SCHEMA) & tables),
         "lifecycle_tables_present": sorted(set(LIFECYCLE_TABLES) & tables),
         "stage1_tables_present": sorted(set(STAGE1_TABLES) & tables),
+        "optional_source_columns_missing": optional_source_columns_missing,
         "lifecycle_tables_to_create": lifecycle_tables_to_create,
         "lifecycle_additive_columns_to_add": additive_columns_to_add,
         "optional_tables_present": sorted(set(OPTIONAL_MIGRATION_SOURCE_SCHEMA) & tables),
