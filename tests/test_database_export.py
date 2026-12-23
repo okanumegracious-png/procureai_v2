@@ -513,3 +513,23 @@ def test_tenant_plan_requires_all_four_registered_tenants(tmp_path, monkeypatch)
     assert report["expected_tenant_database_count"] == 4
     assert report["all_tenants_ready"] is False
     assert report["execution_performed"] is False
+
+
+def test_receipt_and_invoice_coverage_counts_orphan_headers_as_missing(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(
+        tmp_path, monkeypatch, with_receipt_invoice=True
+    )
+    with sqlite3.connect(tenant) as db:
+        db.execute("UPDATE goods_receipts SET order_id=999")
+        db.execute("UPDATE supplier_invoices SET order_id=999")
+        db.execute("CREATE TABLE order_items(id INTEGER PRIMARY KEY, order_id INTEGER, line_number INTEGER)")
+        db.execute("CREATE TABLE goods_receipt_items(id INTEGER PRIMARY KEY, receipt_id INTEGER, order_item_id INTEGER, line_number INTEGER)")
+        db.execute("CREATE TABLE supplier_invoice_items(id INTEGER PRIMARY KEY, supplier_invoice_id INTEGER, order_item_id INTEGER, line_number INTEGER)")
+        result = database_export._legacy_backfill_checks(db, database_export._table_names(db))
+
+    assert result["goods_receipt_items"]["expected"] == 1
+    assert result["goods_receipt_items"]["covered"] == 0
+    assert result["goods_receipt_items"]["complete"] is False
+    assert result["supplier_invoice_items"]["expected"] == 1
+    assert result["supplier_invoice_items"]["covered"] == 0
+    assert result["supplier_invoice_items"]["complete"] is False
