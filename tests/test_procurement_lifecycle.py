@@ -175,3 +175,90 @@ def test_partial_invoice_can_match_only_accepted_quantity(lifecycle_client):
     assert invoice.json()["reconciliation"]["status"]=="matched"
     approved=c.post(f"/api/supplier-invoices/{invoice.json()['supplier_invoice_id']}/decision",json={"action":"approve"})
     assert approved.status_code==200
+
+
+def test_multiline_stage_one_backfills_legacy_lifecycle_records_idempotently(lifecycle_client):
+    from multi_line_procurement import MIGRATION_KEY, migrate_multi_line_schema
+
+    client = lifecycle_client
+    request_id, quote_ids, order_id = seed()
+    receipt = client.post(f"/api/orders/{order_id}/receipts", json={
+        "delivery_date": date.today().isoformat(),
+        "received_by": "Storekeeper",
+        "condition": "intact",
+        "quantity_received": 4,
+        "accepted_quantity": 4,
+    })
+    assert receipt.status_code == 201, receipt.text
+    invoice = client.post(f"/api/orders/{order_id}/supplier-invoices", json={
+        "invoice_number": "LEGACY-MULTILINE-01",
+        "invoice_date": date.today().isoformat(),
+        "due_date": (date.today() + timedelta(days=30)).isoformat(),
+        "amount": 432000,
+        "quantity_billed": 4,
+        "currency": "NGN",
+    })
+    assert invoice.status_code == 201, invoice.text
+
+    # Simulate an existing database upgrading from the pre-Stage-1 schema:
+    # lifecycle tables already exist, but this migration has not been applied.
+    with dashboard_module.connect() as db:
+        db.execute("DELETE FROM procureai_migrations WHERE migration_key=?", (MIGRATION_KEY,))
+        migrate_multi_line_schema(db)
+
+        request_lines = db.execute(
+            "SELECT * FROM request_items WHERE request_id=?", (request_id,)
+        ).fetchall()
+        quote_lines = db.execute(
+            "SELECT * FROM quotation_items WHERE quote_id IN (?,?,?)", tuple(quote_ids)
+        ).fetchall()
+        po_lines = db.execute(
+            "SELECT * FROM order_items WHERE order_id=?", (order_id,)
+        ).fetchall()
+        receipt_lines = db.execute(
+            "SELECT * FROM goods_receipt_items WHERE receipt_id=?",
+            (receipt.json()["receipt"]["id"],),
+        ).fetchall()
+        invoice_lines = db.execute(
+            "SELECT * FROM supplier_invoice_items WHERE supplier_invoice_id=?",
+            (invoice.json()["supplier_invoice_id"],),
+        ).fetchall()
+        award_lines = db.execute(
+            "SELECT * FROM item_award_decisions WHERE order_item_id=?",
+            (po_lines[0]["id"],),
+        ).fetchall()
+
+        assert len(request_lines) == 1
+        assert request_lines[0]["description"] == "Industrial pump"
+        assert request_lines[0]["quantity"] == 10
+        assert len(quote_lines) == 3
+        assert all(line["request_item_id"] == request_lines[0]["id"] for line in quote_lines)
+        assert len(po_lines) == 1
+        assert po_lines[0]["quantity"] == 10
+        assert po_lines[0]["quote_item_id"] is not None
+        assert len(receipt_lines) == 1
+        assert receipt_lines[0]["quantity_received"] == 4
+        assert receipt_lines[0]["accepted_quantity"] == 4
+        assert len(invoice_lines) == 1
+        assert invoice_lines[0]["quantity_billed"] == 4
+        assert invoice_lines[0]["line_amount"] == 432000
+        assert len(award_lines) == 1
+        assert award_lines[0]["status"] == "approved"
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+        before = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "request_items", "quotation_items", "order_items",
+                "item_award_decisions", "goods_receipt_items", "supplier_invoice_items",
+            )
+        }
+        migrate_multi_line_schema(db)
+        after = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        assert after == before
+        assert db.execute(
+            "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (MIGRATION_KEY,)
+        ).fetchone()
