@@ -592,3 +592,34 @@ def test_lifecycle_prerequisite_does_not_commit_callers_transaction(tmp_path, mo
         assert "award_explanations" not in tables
         assert "goods_receipts" not in tables
         assert "supplier_invoices" not in tables
+
+
+def test_missing_legacy_quote_technical_status_is_recorded_as_unknown(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    with sqlite3.connect(tenant) as db:
+        db.execute("ALTER TABLE quotes DROP COLUMN technical_status")
+    before = tenant.read_bytes()
+
+    report = database_export.create_tenant_migration_plan()
+
+    assert report["all_tenants_ready"] is True
+    optional_missing = report["databases"][0]["schema_preflight"]["optional_source_columns_missing"]
+    assert {"table": "quotes", "column": "technical_status", "fallback": "unknown"} in optional_missing
+    assert tenant.read_bytes() == before
+
+
+def test_historical_award_reconstruction_uses_unknown_when_technical_status_is_absent(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    with sqlite3.connect(tenant) as db:
+        db.execute("ALTER TABLE quotes DROP COLUMN technical_status")
+
+    report = database_export.execute_tenant_migrations(
+        "MIGRATE_REGISTERED_TENANTS_STAGE1"
+    )
+
+    assert report["all_tenants_migrated"] is True
+    with sqlite3.connect(tenant) as db:
+        snapshot = db.execute(
+            "SELECT system_json FROM award_explanations WHERE order_id=(SELECT id FROM orders LIMIT 1)"
+        ).fetchone()[0]
+    assert json.loads(snapshot)["technical_status"] == "unknown"
