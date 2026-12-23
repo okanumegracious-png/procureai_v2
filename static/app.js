@@ -98,7 +98,7 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     }
     document.getElementById("crumbTitle").textContent = btn.textContent.trim().split(" ")[0];
     if (page === "overview") loadProjectTrends();
-    if (page === "settings") loadDatabaseBackups();
+    if (page === "settings") { loadDatabaseBackups(); loadProductionVolumeExportAccess(); }
     if (page === "invoices") loadInvoices();
     if (page === "intelligence") loadCustomerIntelligence();
     if (page === "projects") {
@@ -2619,4 +2619,64 @@ document.getElementById("lifecycleWorkspace")?.addEventListener("click",async e=
  const view=e.target.closest("[data-life-view-quote]");if(view){if(typeof window.openQuote==="function")window.openQuote(view.dataset.lifeViewQuote);else showToast("Open the RFQs & quotations register to inspect the original supplier offer.");return;}if(e.target.closest("#lifeRetry")){loadLife();return;} const d=e.target.closest("[data-life-decision]"),iv=e.target.closest("[data-life-invoice]");if(!d&&!iv)return;
  if(d){const id=d.dataset.lifeDecision,action=d.dataset.action,form=document.querySelector('[data-life-rationale="'+CSS.escape(id)+'"]'),rationale=form?.elements.rationale.value.trim()||"";if(rationale.length<10){showToast("Enter a buyer rationale of at least 10 characters.",true);form?.elements.rationale.focus();return;}if(!confirm(action==="approve"?"Approve this purchase-order award?":"Reject this purchase-order proposal?"))return;d.disabled=true;try{await lifeApi(API+"/orders/"+id+"/award-explanation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rationale})});await lifeApi(API+"/orders/"+id+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,note:rationale})});showToast(action==="approve"?"Purchase order approved.":"Proposal rejected.");await loadLifeRecord();await fetchDashboard();}catch(x){showToast(x.message,true);d.disabled=false;}return;}
  const action=iv.dataset.action,id=iv.dataset.lifeInvoice;if(!confirm(action==="approve"?"Approve matched invoice for payment?":"Mark invoice "+(action==="mark_paid"?"paid":"on hold")+"?"))return;iv.disabled=true;try{await lifeApi(API+"/supplier-invoices/"+id+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,note:"Reviewed in procurement lifecycle workspace."})});showToast(action==="approve"?"Invoice approved for payment.":action==="mark_paid"?"Invoice marked paid.":"Invoice held.");await loadLifeRecord();}catch(x){showToast(x.message,true);iv.disabled=false;}
+});
+
+
+// --- Default-workspace production volume export for offline audit ---
+async function loadProductionVolumeExportAccess() {
+  const panel = document.getElementById("productionVolumeExportPanel");
+  if (!panel) return;
+  panel.hidden = true;
+  try {
+    const response = await apiFetch(API + "/auth/me");
+    if (!response.ok) return;
+    const identity = await response.json();
+    // The server assigns the default workspace's authenticated account the admin role.
+    // The export endpoint independently enforces both tenant_id=default and role=admin.
+    panel.hidden = identity.authenticated !== true || identity.tenant_id !== "default";
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+document.getElementById("exportProductionVolume")?.addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const status = document.getElementById("productionVolumeExportStatus");
+  if (!confirm("Create and download a ZIP containing the default workspace, all registered company databases and delivery evidence? Treat this archive as highly confidential.")) return;
+  button.disabled = true;
+  status.textContent = "Creating read-only database snapshots and packaging evidence… Keep this tab open until the download begins.";
+  try {
+    const response = await apiFetch(API + "/admin/maintenance/volume-export", { method: "POST" });
+    if (!response.ok) {
+      let detail = "Export failed (" + response.status + ").";
+      try { const body = await response.json(); detail = body.detail || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().includes("application/zip")) {
+      throw new Error("The server did not return a ZIP archive. No file was downloaded.");
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("The export archive was empty.");
+    const disposition = response.headers.get("content-disposition") || "";
+    const utf8Name = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    const plainName = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = (utf8Name ? decodeURIComponent(utf8Name[1]) : plainName ? plainName[1] : "procureai-volume-export.zip")
+      .replace(/[\\/\\r\\n]/g, "_");
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    status.textContent = "Export downloaded (" + (blob.size / (1024 * 1024)).toFixed(1) + " MB). Upload the ZIP to the audit conversation for offline inspection.";
+    showToast("Production audit export downloaded.");
+  } catch (error) {
+    status.textContent = error.message || "The production export could not be downloaded.";
+    showToast(status.textContent, true);
+  } finally {
+    button.disabled = false;
+  }
 });
