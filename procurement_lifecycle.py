@@ -93,6 +93,9 @@ def init_lifecycle_store():
             db.execute("INSERT INTO award_explanations VALUES(?,?,?,?,?,?)",
               (o["id"],o["quote_id"],json.dumps(data,sort_keys=True),"","system migration",now()))
 
+        from multi_line_procurement import migrate_multi_line_schema
+        migrate_multi_line_schema(db)
+
 class Criterion(BaseModel):
     criterion:str=Field(min_length=2,max_length=180)
     mandatory:bool=True
