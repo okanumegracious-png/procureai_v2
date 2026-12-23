@@ -33,6 +33,7 @@ const tenantMigrationConfirmation = document.getElementById("tenantMigrationConf
 const executeTenantMigrationsButton = document.getElementById("executeTenantMigrations");
 const tenantMigrationExecutionStatus = document.getElementById("tenantMigrationExecutionStatus");
 const tenantMigrationExecutionReport = document.getElementById("tenantMigrationExecutionReport");
+const tenantMigrationExecutionResults = document.getElementById("tenantMigrationExecutionResults");
 const postMigrationAuditStatus = document.getElementById("postMigrationAuditStatus");
 const postMigrationAuditButton = document.getElementById("runPostMigrationAudit");
 const postMigrationAuditReport = document.getElementById("productionVolumeAuditReport");
@@ -65,6 +66,19 @@ executeTenantMigrationsButton?.addEventListener("click", async event => {
     if (!response.ok) throw new Error(payload.detail || "Tenant migration execution failed (" + response.status + ").");
     tenantMigrationExecutionReport.textContent = JSON.stringify(payload, null, 2);
     tenantMigrationExecutionReport.hidden = false;
+    tenantMigrationExecutionResults.replaceChildren();
+    tenantMigrationExecutionResults.hidden = false;
+    (Array.isArray(payload.databases) ? payload.databases : []).forEach(row => {
+      const item = document.createElement("div");
+      item.setAttribute("role", "listitem");
+      item.style.cssText = "display:flex;justify-content:space-between;gap:1rem;align-items:center;padding:.75rem 1rem;border:1px solid var(--border);border-radius:10px;";
+      const name = document.createElement("strong");
+      name.textContent = row.workspace_key || "Unlabelled tenant";
+      const result = document.createElement("span");
+      result.textContent = row.status || "unknown";
+      item.append(name, result);
+      tenantMigrationExecutionResults.append(item);
+    });
     const successful = payload.execution_performed === true
       && payload.all_tenants_migrated === true
       && Array.isArray(payload.databases)
