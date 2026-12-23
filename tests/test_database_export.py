@@ -623,3 +623,38 @@ def test_historical_award_reconstruction_uses_unknown_when_technical_status_is_a
             "SELECT system_json FROM award_explanations WHERE order_id=(SELECT id FROM orders LIMIT 1)"
         ).fetchone()[0]
     assert json.loads(snapshot)["technical_status"] == "unknown"
+
+
+def test_combined_migration_is_idempotent_when_stage1_marker_is_missing(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(
+        tmp_path, monkeypatch, with_receipt_invoice=True
+    )
+    first = database_export.execute_tenant_migrations(
+        "MIGRATE_REGISTERED_TENANTS_STAGE1"
+    )
+    assert first["all_tenants_migrated"] is True
+    with sqlite3.connect(tenant) as db:
+        before = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "request_items", "quotation_items", "order_items",
+                "item_award_decisions", "goods_receipt_items",
+                "supplier_invoice_items",
+            )
+        }
+        db.execute(
+            "DELETE FROM procureai_migrations WHERE migration_key=?",
+            (database_export.STAGE1_MIGRATION_KEY,),
+        )
+
+    second = database_export.execute_tenant_migrations(
+        "MIGRATE_REGISTERED_TENANTS_STAGE1"
+    )
+
+    assert second["all_tenants_migrated"] is True
+    with sqlite3.connect(tenant) as db:
+        after = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+    assert after == before
