@@ -533,3 +533,34 @@ def test_receipt_and_invoice_coverage_counts_orphan_headers_as_missing(tmp_path,
     assert result["supplier_invoice_items"]["expected"] == 1
     assert result["supplier_invoice_items"]["covered"] == 0
     assert result["supplier_invoice_items"]["complete"] is False
+
+
+def test_execution_refuses_to_start_when_four_registered_tenants_are_not_present(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    monkeypatch.setattr(database_export, "EXPECTED_REGISTERED_TENANT_DATABASES", 4)
+    before = tenant.read_bytes()
+
+    report = database_export.execute_tenant_migrations(
+        "MIGRATE_REGISTERED_TENANTS_STAGE1"
+    )
+
+    assert report["execution_performed"] is False
+    assert report["preflight_passed_for_every_tenant"] is False
+    assert report["all_tenants_migrated"] is False
+    assert tenant.read_bytes() == before
+
+
+def test_execution_does_not_modify_any_tenant_when_one_preflight_is_blocked(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    with sqlite3.connect(tenant) as db:
+        db.execute("ALTER TABLE quotes DROP COLUMN payment_days")
+    before = tenant.read_bytes()
+
+    report = database_export.execute_tenant_migrations(
+        "MIGRATE_REGISTERED_TENANTS_STAGE1"
+    )
+
+    assert report["execution_performed"] is False
+    assert report["preflight_passed_for_every_tenant"] is False
+    assert report["databases"][0]["status"] == "blocked"
+    assert tenant.read_bytes() == before
