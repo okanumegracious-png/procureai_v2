@@ -363,3 +363,49 @@ def test_tenant_migration_execution_is_explicit_idempotent_and_preserves_headers
         assert db.execute("SELECT COUNT(*) FROM item_award_decisions").fetchone()[0] == 1
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+def test_migration_schema_preflight_reports_missing_tables_and_columns(tmp_path):
+    path = tmp_path / "schema-contract.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+        CREATE TABLE requests(id INTEGER PRIMARY KEY, code TEXT);
+        CREATE TABLE quotes(id INTEGER PRIMARY KEY, request_id INTEGER);
+        """)
+        result = database_export._migration_schema_preflight(db)
+    assert result["status"] == "blocked"
+    assert any(item["table"] == "award_explanations" for item in result["missing_tables"])
+    request_columns = next(item for item in result["missing_columns"] if item["table"] == "requests")
+    assert "material" in request_columns["columns"]
+    assert request_columns["required_by"] == "legacy request backfill: SELECT requests"
+
+
+def test_tenant_plan_reports_schema_blockers_without_mutating_tenant(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    with sqlite3.connect(tenant) as db:
+        db.execute("DROP TABLE award_explanations")
+        db.execute("ALTER TABLE quotes DROP COLUMN payment_days")
+    before = tenant.read_bytes()
+
+    report = database_export.create_tenant_migration_plan()
+
+    assert report["execution_performed"] is False
+    assert report["all_tenants_ready"] is False
+    result = report["databases"][0]
+    assert result["status"] == "blocked"
+    assert result["reason"] == "SchemaPrerequisiteError"
+    assert result["failing_operation"] == "legacy award rationale lookup: SELECT award_explanations"
+    assert any(item["table"] == "award_explanations" for item in result["schema_preflight"]["missing_tables"])
+    quote_columns = next(item for item in result["schema_preflight"]["missing_columns"] if item["table"] == "quotes")
+    assert "payment_days" in quote_columns["columns"]
+    assert tenant.read_bytes() == before
+    serialized = json.dumps(report)
+    assert str(tenant) not in serialized
+    assert "Private Test Workspace" not in serialized
+
+
+def test_safe_sqlite_diagnostic_withholds_unrecognized_details():
+    error = sqlite3.OperationalError("unable to open database file /private/customer/path")
+    diagnostic = database_export._safe_sqlite_diagnostic(error)
+    assert diagnostic["diagnostic_message"] == "SQLite operation failed; details withheld"
+    assert "/private/customer/path" not in json.dumps(diagnostic)
+
