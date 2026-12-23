@@ -2661,7 +2661,7 @@ document.getElementById("exportProductionVolume")?.addEventListener("click", asy
     const utf8Name = disposition.match(/filename\*=UTF-8''([^;]+)/i);
     const plainName = disposition.match(/filename="?([^";]+)"?/i);
     const filename = (utf8Name ? decodeURIComponent(utf8Name[1]) : plainName ? plainName[1] : "procureai-volume-export.zip")
-      .replace(/[\\/\\r\\n]/g, "_");
+      .replaceAll("/", "_").replaceAll(String.fromCharCode(92), "_").replaceAll(String.fromCharCode(13), "_").replaceAll(String.fromCharCode(10), "_");
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
