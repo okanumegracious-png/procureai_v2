@@ -21,6 +21,7 @@ from starlette.background import BackgroundTask
 
 from procureai_store import get_default_database_path
 from multi_line_procurement import MIGRATION_KEY, migrate_multi_line_schema
+from procurement_lifecycle import initialize_lifecycle_schema
 
 router = APIRouter()
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
@@ -517,26 +518,45 @@ def _registered_tenant_paths(master_path: Path) -> list[tuple[str, Path]]:
 
 
 def _core_table_counts(db: sqlite3.Connection) -> dict[str, int]:
-    tables = _table_names(db)
+    """Return stable counts, treating not-yet-created additive tables as zero."""
     names = ("requests", "quotes", "orders", "goods_receipts", "supplier_invoices",
              "suppliers", "supplier_rfq_invites", "receipt_evidence")
-    return {name: _count(db, name) for name in names if name in tables}
+    tables = _table_names(db)
+    return {name: _count(db, name) if name in tables else 0 for name in names}
 
 
-
-
-# Exact source-schema contract consumed by Stage 1. Keep this list aligned with
-# the SELECT/INSERT statements in multi_line_procurement.migrate_multi_line_schema.
+# The lifecycle initializer is a prerequisite to Stage 1. Parent/source tables
+# must already exist; lifecycle tables may be created additively in the
+# maintenance transaction. Existing partial lifecycle tables are not silently
+# rebuilt: incompatible columns block the plan.
 MIGRATION_SOURCE_SCHEMA = {
     "requests": ("id", "code", "material", "category", "additional_information", "quantity", "unit", "required_by", "created_at"),
-    "quotes": ("id", "request_id", "unit_price", "tax_rate", "freight", "lead_days", "payment_days", "created_at"),
+    "quotes": ("id", "request_id", "unit_price", "tax_rate", "freight", "lead_days", "payment_days", "technical_status", "created_at"),
     "orders": ("id", "request_id", "quote_id", "quantity", "unit_price", "freight", "tax", "total", "code", "supplier_id", "status", "decision_note", "created_at"),
-    "award_explanations": ("order_id", "buyer_rationale", "recorded_by", "recorded_at"),
-    "goods_receipts": ("id", "order_id", "quantity_received", "accepted_quantity", "condition", "notes", "created_at"),
-    "supplier_invoices": ("id", "order_id", "quantity_billed", "amount", "currency", "created_at"),
-    "suppliers": ("id",),
+    "suppliers": ("id", "name"),
+}
+MIGRATION_SOURCE_OPERATIONS = {
+    "requests": "lifecycle and Stage 1 prerequisite: requests source columns",
+    "quotes": "historical award reconstruction and Stage 1 quotation backfill: quotes source columns",
+    "orders": "historical award reconstruction and Stage 1 order backfill: orders source columns",
+    "suppliers": "historical award reconstruction and item-award foreign-key prerequisite: suppliers",
 }
 OPTIONAL_MIGRATION_SOURCE_SCHEMA = {"supplier_rfq_invites": ("id", "request_id")}
+LIFECYCLE_TABLE_SCHEMA = {
+    "quotation_evaluations": ("id", "quote_id", "request_id", "technical_status", "notes", "reviewed_by", "reviewed_at"),
+    "quotation_evaluation_criteria": ("id", "evaluation_id", "criterion", "mandatory", "result", "evidence"),
+    "award_explanations": ("order_id", "quote_id", "system_json", "buyer_rationale", "recorded_by", "recorded_at"),
+    "goods_receipts": ("id", "order_id", "receipt_number", "delivery_date", "received_by", "delivery_note_number", "condition", "notes", "quantity_received", "accepted_quantity", "quantity_variance", "created_by", "created_at"),
+    "receipt_evidence": ("id", "receipt_id", "original_filename", "stored_filename", "content_type", "size_bytes", "sha256", "uploaded_by", "created_at"),
+    "supplier_invoices": ("id", "order_id", "invoice_number", "invoice_date", "due_date", "amount", "currency", "notes", "status", "created_by", "created_at"),
+    "invoice_reconciliations": ("id", "supplier_invoice_id", "order_id", "ordered_quantity", "received_quantity", "accepted_quantity", "po_value", "received_value", "invoice_value", "amount_variance", "status", "details_json", "reviewed_by", "reviewed_at"),
+    "supplier_invoice_approvals": ("supplier_invoice_id", "order_id", "status", "approved_by", "approved_at", "paid_by", "paid_at", "note", "updated_at"),
+    "procurement_lifecycle_events": ("id", "request_id", "entity_type", "entity_id", "event_type", "actor", "details_json", "created_at"),
+}
+LIFECYCLE_TABLES = tuple(LIFECYCLE_TABLE_SCHEMA)
+# This column is the only supported additive alteration to an existing
+# lifecycle table. The initializer adds it without rewriting invoice rows.
+LIFECYCLE_ADDITIVE_COLUMNS = {"supplier_invoices": ("quantity_billed",)}
 EXISTING_STAGE1_TABLE_SCHEMA = {
     "procureai_migrations": ("migration_key", "applied_at"),
     "request_items": ("id", "request_id", "line_number", "item_code", "description", "category", "specification", "quantity", "unit", "required_by", "currency", "budget_unit_price", "source_type", "source_document_id", "source_page", "extraction_confidence", "source_snapshot_json", "created_by", "created_at", "updated_at"),
@@ -547,16 +567,12 @@ EXISTING_STAGE1_TABLE_SCHEMA = {
     "goods_receipt_items": ("id", "receipt_id", "order_item_id", "line_number", "quantity_received", "accepted_quantity", "rejected_quantity", "condition", "notes", "created_at"),
     "supplier_invoice_items": ("id", "supplier_invoice_id", "order_item_id", "line_number", "quantity_billed", "unit_price", "line_amount", "tax_amount", "freight_amount", "discount_amount", "currency", "source_type", "source_snapshot_json", "created_at"),
 }
-MIGRATION_SOURCE_OPERATIONS = {
-    "requests": "legacy request backfill: SELECT requests",
-    "quotes": "legacy quotation backfill: JOIN quotes to requests and request_items",
-    "orders": "legacy order and award backfill: JOIN orders to requests and request_items",
-    "award_explanations": "legacy award rationale lookup: SELECT award_explanations",
-    "goods_receipts": "legacy goods-receipt backfill: JOIN goods_receipts to order_items",
-    "supplier_invoices": "legacy supplier-invoice backfill: JOIN supplier_invoices to order_items",
-    "suppliers": "item-award foreign-key prerequisite: suppliers",
-    "supplier_rfq_invites": "optional RFQ-scope backfill: SELECT supplier_rfq_invites",
-}
+STAGE1_TABLES = tuple(name for name in EXISTING_STAGE1_TABLE_SCHEMA if name != "procureai_migrations")
+PRESERVATION_TABLES = (
+    "requests", "quotes", "orders", "suppliers", "supplier_rfq_invites",
+    "goods_receipts", "supplier_invoices", "receipt_evidence",
+    *LIFECYCLE_TABLES, *EXISTING_STAGE1_TABLE_SCHEMA.keys(),
+)
 
 
 class TenantMigrationPreflightError(RuntimeError):
@@ -566,7 +582,7 @@ class TenantMigrationPreflightError(RuntimeError):
 
 
 def _migration_schema_preflight(db: sqlite3.Connection) -> dict:
-    """Inspect the snapshot schema without modifying it."""
+    """Check parent schemas and compatibility before any simulated writes."""
     tables = _table_names(db)
     missing_tables, missing_columns = [], []
     for table, required_columns in MIGRATION_SOURCE_SCHEMA.items():
@@ -577,27 +593,103 @@ def _migration_schema_preflight(db: sqlite3.Connection) -> dict:
         absent = sorted(set(required_columns) - present)
         if absent:
             missing_columns.append({"table": table, "columns": absent, "required_by": MIGRATION_SOURCE_OPERATIONS[table]})
+
     for table, required_columns in OPTIONAL_MIGRATION_SOURCE_SCHEMA.items():
         if table in tables:
             present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
             absent = sorted(set(required_columns) - present)
             if absent:
-                missing_columns.append({"table": table, "columns": absent, "required_by": MIGRATION_SOURCE_OPERATIONS[table]})
+                missing_columns.append({"table": table, "columns": absent,
+                                        "required_by": "optional RFQ-scope source compatibility"})
+
+    for table, required_columns in LIFECYCLE_TABLE_SCHEMA.items():
+        if table in tables:
+            present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+            addable = set(LIFECYCLE_ADDITIVE_COLUMNS.get(table, ()))
+            absent = sorted(set(required_columns) - present - addable)
+            if absent:
+                missing_columns.append({"table": table, "columns": absent,
+                                        "required_by": "existing lifecycle table compatibility"})
+
     for table, required_columns in EXISTING_STAGE1_TABLE_SCHEMA.items():
         if table in tables:
             present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
             absent = sorted(set(required_columns) - present)
             if absent:
-                missing_columns.append({
-                    "table": table, "columns": absent,
-                    "required_by": "existing Stage 1 table compatibility",
-                })
+                missing_columns.append({"table": table, "columns": absent,
+                                        "required_by": "existing Stage 1 table compatibility"})
+
+    lifecycle_tables_to_create = sorted(set(LIFECYCLE_TABLES) - tables)
+    additive_columns_to_add = [
+        {"table": table, "column": column}
+        for table, columns in LIFECYCLE_ADDITIVE_COLUMNS.items() if table in tables
+        for column in columns
+        if column not in {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+    ]
     return {
         "status": "pass" if not missing_tables and not missing_columns else "blocked",
         "missing_tables": missing_tables,
         "missing_columns": missing_columns,
+        "lifecycle_tables_to_create": lifecycle_tables_to_create,
+        "lifecycle_additive_columns_to_add": additive_columns_to_add,
         "optional_tables_present": sorted(set(OPTIONAL_MIGRATION_SOURCE_SCHEMA) & tables),
     }
+
+
+def _record_preservation_snapshot(db: sqlite3.Connection) -> dict:
+    """Hash existing rows by rowid and original columns for exact preservation checks."""
+    tables = _table_names(db)
+    snapshot = {}
+    for table in PRESERVATION_TABLES:
+        if table not in tables:
+            continue
+        columns = [str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')]
+        if not columns:
+            continue
+        selected = ",".join('"' + name.replace('"', '""') + '"' for name in columns)
+        rows = db.execute(f'SELECT rowid,{selected} FROM "{table}" ORDER BY rowid').fetchall()
+        row_hashes = {}
+        for row in rows:
+            values = []
+            for value in row[1:]:
+                values.append({"bytes": value.hex()} if isinstance(value, bytes) else value)
+            row_hashes[int(row[0])] = hashlib.sha256(
+                json.dumps(values, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+            ).hexdigest()
+        snapshot[table] = {"columns": columns, "rows": row_hashes}
+    return snapshot
+
+
+def _verify_record_preservation(db: sqlite3.Connection, snapshot: dict) -> dict:
+    tables = _table_names(db)
+    results = {}
+    for table, original in snapshot.items():
+        if table not in tables:
+            results[table] = False
+            continue
+        present = {str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')}
+        if not set(original["columns"]).issubset(present):
+            results[table] = False
+            continue
+        selected = ",".join('"' + name.replace('"', '""') + '"' for name in original["columns"])
+        current = db.execute(f'SELECT rowid,{selected} FROM "{table}" ORDER BY rowid').fetchall()
+        current_hashes = {}
+        for row in current:
+            values = [{"bytes": value.hex()} if isinstance(value, bytes) else value for value in row[1:]]
+            current_hashes[int(row[0])] = hashlib.sha256(
+                json.dumps(values, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+            ).hexdigest()
+        results[table] = all(current_hashes.get(rowid) == digest
+                             for rowid, digest in original["rows"].items())
+    return results
+
+
+def _apply_lifecycle_and_stage1(db: sqlite3.Connection) -> dict:
+    """Apply both additive migrations inside the caller's single transaction."""
+    lifecycle_result = initialize_lifecycle_schema(db)
+    migrate_multi_line_schema(db)
+    return lifecycle_result
+
 
 
 def _safe_sql_operation(statement: str) -> str:
