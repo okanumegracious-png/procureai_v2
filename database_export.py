@@ -877,15 +877,15 @@ def create_tenant_migration_plan() -> dict:
                 })
         ready = all(row["status"] == "ready" for row in results) and len(results) == len(tenants)
         return {
-            "report_format": "procureai-stage1-tenant-migration-plan-v1",
+            "report_format": "procureai-stage1-tenant-migration-plan-v2",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "tenant_database_count": len(tenants),
             "all_tenants_ready": ready,
             "execution_performed": False,
             "databases": results,
             "limitations": [
-                "The exact Stage 1 migration was executed only against private SQLite snapshots.",
-                "Production tenant databases were opened read-only and were not modified.",
+                "The lifecycle prerequisite and exact Stage 1 migration were executed only against private SQLite snapshots.",
+                "Production tenant databases were opened read-only and were not modified; ordinary application requests never invoke either migration.",
                 "A successful plan is a preflight, not authorization to execute the production migration.",
             ],
         }
@@ -894,7 +894,7 @@ def create_tenant_migration_plan() -> dict:
 
 
 def execute_tenant_migrations(confirmation: str) -> dict:
-    """Explicit maintenance-only execution after every tenant passes fresh preflight."""
+    """Explicit maintenance-only execution of lifecycle prerequisites + Stage 1."""
     if confirmation != "MIGRATE_REGISTERED_TENANTS_STAGE1":
         raise ValueError("Explicit migration confirmation is required")
     master_path = get_default_database_path()
@@ -902,23 +902,29 @@ def execute_tenant_migrations(confirmation: str) -> dict:
     temp_dir = Path(tempfile.mkdtemp(prefix="procureai-tenant-migration-preflight-"))
     preflight = []
     try:
-        # Preflight every tenant before the first live write. A single blocked
-        # database prevents the entire execution batch from starting.
+        # Simulate the exact combined transaction for every tenant before any
+        # production write. One blocked tenant prevents the batch from starting.
         for index, (_tenant_id, path) in enumerate(tenants, 1):
             try:
                 simulation = _simulate_tenant_migration(path, temp_dir / f"tenant-{index}.sqlite3")
                 preflight.append({"workspace_key": f"tenant-{index}", "status": "ready", **simulation})
+            except TenantMigrationPreflightError as exc:
+                preflight.append({"workspace_key": f"tenant-{index}", "status": "blocked",
+                                  "reason": "SchemaPrerequisiteError" if exc.diagnostic.get("schema_preflight", {}).get("status") == "blocked" else "MigrationSimulationError",
+                                  **exc.diagnostic})
             except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
-                preflight.append({
-                    "workspace_key": f"tenant-{index}", "status": "blocked",
-                    "reason": type(exc).__name__,
-                })
+                diagnostic = _safe_sqlite_diagnostic(exc) if isinstance(exc, sqlite3.Error) else {
+                    "sqlite_errorcode": None, "sqlite_errorname": None,
+                    "diagnostic_message": "Snapshot or combined migration preflight failed; details withheld",
+                }
+                preflight.append({"workspace_key": f"tenant-{index}", "status": "blocked",
+                                  "reason": type(exc).__name__, **diagnostic})
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     if len(preflight) != len(tenants) or any(row["status"] != "ready" for row in preflight):
         return {
-            "report_format": "procureai-stage1-tenant-migration-execution-v1",
+            "report_format": "procureai-stage1-tenant-migration-execution-v2",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "tenant_database_count": len(tenants),
             "all_tenants_migrated": False,
@@ -926,60 +932,105 @@ def execute_tenant_migrations(confirmation: str) -> dict:
             "preflight_passed_for_every_tenant": False,
             "databases": preflight,
             "limitations": [
-                "No live tenant database was modified because at least one snapshot preflight was blocked.",
-                "Resolve every reported blocker and rerun the read-only plan before requesting execution approval.",
+                "No live tenant database was modified because at least one combined snapshot preflight was blocked.",
+                "Resolve every blocker and rerun the read-only lifecycle-plus-Stage-1 plan before requesting execution approval.",
             ],
         }
 
     results = []
     for index, (_tenant_id, path) in enumerate(tenants, 1):
+        db = None
         try:
-            with sqlite3.connect(path, timeout=30) as db:
-                db.row_factory = sqlite3.Row
-                db.execute("PRAGMA foreign_keys=ON")
-                before_counts = _core_table_counts(db)
-                db.execute("BEGIN IMMEDIATE")
-                migrate_multi_line_schema(db)
-                integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
-                fk_count = len(db.execute("PRAGMA foreign_key_check").fetchall())
-                tables = _table_names(db)
-                missing = [name for name in STAGE1_TABLES if name not in tables]
-                marker = db.execute(
-                    "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)
-                ).fetchone() is not None
-                backfills = _legacy_backfill_checks(db, tables) if not missing else {}
-                after_counts = _core_table_counts(db)
-                complete = bool(backfills) and all(item["complete"] for item in backfills.values())
-                passed = integrity == "ok" and fk_count == 0 and not missing and marker and complete and before_counts == after_counts
-                if not passed:
-                    db.rollback()
-                    raise RuntimeError("Post-migration verification failed; tenant transaction rolled back")
-                db.commit()
+            db = sqlite3.connect(path, timeout=30)
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("BEGIN IMMEDIATE")
+            # Recheck prerequisites after acquiring the write lock, then hash
+            # every pre-existing row before the additive operations begin.
+            schema = _migration_schema_preflight(db)
+            if schema["status"] != "pass":
+                raise RuntimeError("Tenant source schema changed after preflight")
+            before_integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+            before_fk = len(db.execute("PRAGMA foreign_key_check").fetchall())
+            if before_integrity != "ok" or before_fk:
+                raise RuntimeError("Tenant integrity changed after preflight")
+            before_counts = _core_table_counts(db)
+            before_records = _record_preservation_snapshot(db)
+
+            lifecycle_result = _apply_lifecycle_and_stage1(db)
+            integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+            fk_count = len(db.execute("PRAGMA foreign_key_check").fetchall())
+            tables = _table_names(db)
+            missing_lifecycle = [name for name in LIFECYCLE_TABLES if name not in tables]
+            missing_stage1 = [name for name in STAGE1_TABLES if name not in tables]
+            marker = db.execute(
+                "SELECT 1 FROM procureai_migrations WHERE migration_key=?", (STAGE1_MIGRATION_KEY,)
+            ).fetchone() is not None
+            post_schema = _migration_schema_preflight(db)
+            backfills = _legacy_backfill_checks(db, tables) if not missing_stage1 else {}
+            coverage_complete = bool(backfills) and all(row["complete"] for row in backfills.values())
+            after_counts = _core_table_counts(db)
+            preservation = _verify_record_preservation(db, before_records)
+            records_preserved = all(preservation.values())
+            order_count = _count(db, "orders")
+            explained_count = int(db.execute(
+                "SELECT COUNT(*) FROM orders o JOIN award_explanations a ON a.order_id=o.id"
+            ).fetchone()[0])
+            award_coverage_complete = order_count == explained_count
+            passed = (
+                integrity == "ok" and fk_count == 0 and not missing_lifecycle
+                and not missing_stage1 and marker and post_schema["status"] == "pass"
+                and coverage_complete and before_counts == after_counts
+                and records_preserved and award_coverage_complete
+            )
+            if not passed:
+                raise RuntimeError("Post-migration verification failed; tenant transaction rolled back")
+            db.commit()
             results.append({
                 "workspace_key": f"tenant-{index}", "status": "success",
-                "integrity": integrity, "foreign_key_violation_count": fk_count,
-                "migration_marker_present": marker, "missing_tables": missing,
-                "legacy_backfills": backfills, "existing_header_counts_preserved": True,
+                "lifecycle_tables_present": True, "stage1_tables_present": True,
+                "migration_marker_present": marker, "integrity": integrity,
+                "foreign_key_violation_count": fk_count,
+                "legacy_backfills": backfills, "record_preservation": preservation,
+                "existing_records_preserved": records_preserved,
+                "existing_header_counts_preserved": True,
+                "historical_order_award_explanation_coverage": {
+                    "orders": order_count, "explained_orders": explained_count,
+                    "complete": award_coverage_complete,
+                    "newly_reconstructed": lifecycle_result.get("historical_award_explanations_reconstructed", 0),
+                },
             })
         except (OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
+            if db is not None:
+                db.rollback()
+            diagnostic = _safe_sqlite_diagnostic(exc) if isinstance(exc, sqlite3.Error) else {
+                "sqlite_errorcode": None, "sqlite_errorname": None,
+                "diagnostic_message": "Combined tenant migration failed verification; transaction rolled back",
+            }
             results.append({
                 "workspace_key": f"tenant-{index}", "status": "failed",
-                "reason": type(exc).__name__,
+                "reason": type(exc).__name__, **diagnostic,
             })
+        finally:
+            if db is not None:
+                db.close()
+
+    all_migrated = len(results) == len(tenants) and all(row["status"] == "success" for row in results)
     return {
-        "report_format": "procureai-stage1-tenant-migration-execution-v1",
+        "report_format": "procureai-stage1-tenant-migration-execution-v2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "tenant_database_count": len(tenants),
-        "all_tenants_migrated": len(results) == len(tenants) and all(row["status"] == "success" for row in results),
+        "all_tenants_migrated": all_migrated,
         "execution_performed": True,
         "preflight_passed_for_every_tenant": True,
         "databases": results,
         "limitations": [
-            "Each tenant migration is committed independently; a failure during live execution does not roll back a previously completed tenant.",
-            "Failed tenant databases are reported individually and must be re-audited before retry.",
+            "Each tenant lifecycle-plus-Stage-1 migration is committed in its own SQLite transaction.",
+            "A tenant transaction rolls back if any schema, coverage, preservation, foreign-key or integrity check fails.",
             "The default workspace database is not modified by this tenant-only operation.",
         ],
     }
+
 
 def run_redacted_volume_audit(request: Request):
     if not _is_default_workspace_admin(request):
