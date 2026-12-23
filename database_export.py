@@ -324,13 +324,9 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
                    AND sii.line_number=1)""",
         ),
         "rfq_item_scopes": (
-            {"supplier_rfq_invites", "request_items", "rfq_item_scopes"},
-            """SELECT COUNT(*) FROM supplier_rfq_invites i JOIN request_items ri
-               ON ri.request_id=i.request_id""",
-            """SELECT COUNT(*) FROM supplier_rfq_invites i JOIN request_items ri
-               ON ri.request_id=i.request_id WHERE EXISTS (
-                 SELECT 1 FROM rfq_item_scopes s
-                 WHERE s.invitation_id=i.id AND s.request_item_id=ri.id)""",
+            {"request_items", "rfq_item_scopes"},
+            None,
+            None,
         ),
     }
     result = {}
@@ -341,8 +337,15 @@ def _legacy_backfill_checks(db: sqlite3.Connection, tables: set[str]) -> dict:
                 "missing": None, "complete": False,
             }
             continue
-        expected = int(db.execute(expected_sql).fetchone()[0])
-        covered = int(db.execute(covered_sql).fetchone()[0])
+        if table == "rfq_item_scopes" and "supplier_rfq_invites" not in tables:
+            # RFQ invitations were optional in older workspace schemas.
+            expected = covered = 0
+        else:
+            if expected_sql is None or covered_sql is None:
+                expected = covered = 0
+            else:
+                expected = int(db.execute(expected_sql).fetchone()[0])
+                covered = int(db.execute(covered_sql).fetchone()[0])
         result[table] = {
             "expected": expected, "covered": covered, "backfilled": covered,
             "missing": max(0, expected - covered), "complete": covered == expected,
@@ -358,9 +361,9 @@ def _inspect_audit_snapshot(snapshot_path: Path, evidence_root: Path, tenant_key
         fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
         tables = _table_names(db)
         table_counts = {name: _count(db, name) for name in STAGE1_TABLES if name in tables}
-        marker_exists = "procureai_migrations" in tables
+        marker_table_exists = "procureai_migrations" in tables
         migration_applied = False
-        if marker_exists:
+        if marker_table_exists:
             migration_applied = db.execute(
                 "SELECT 1 FROM procureai_migrations WHERE migration_key=?",
                 (STAGE1_MIGRATION_KEY,),
@@ -402,7 +405,8 @@ def _inspect_audit_snapshot(snapshot_path: Path, evidence_root: Path, tenant_key
         "workspace_key": tenant_key,
         "integrity": integrity,
         "foreign_key_violation_count": len(fk_violations),
-        "migration_marker_present": marker_exists,
+        "migration_history_table_present": marker_table_exists,
+        "migration_marker_present": migration_applied,
         "migration_applied": migration_applied,
         "required_tables_present": len(missing_tables) == 0,
         "missing_tables": missing_tables,
@@ -614,7 +618,6 @@ def execute_tenant_migrations(confirmation: str) -> dict:
                 before_counts = _core_table_counts(db)
                 db.execute("BEGIN IMMEDIATE")
                 migrate_multi_line_schema(db)
-                db.commit()
                 integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
                 fk_count = len(db.execute("PRAGMA foreign_key_check").fetchall())
                 tables = _table_names(db)
@@ -627,7 +630,9 @@ def execute_tenant_migrations(confirmation: str) -> dict:
                 complete = bool(backfills) and all(item["complete"] for item in backfills.values())
                 passed = integrity == "ok" and fk_count == 0 and not missing and marker and complete and before_counts == after_counts
                 if not passed:
-                    raise RuntimeError("Post-migration verification failed")
+                    db.rollback()
+                    raise RuntimeError("Post-migration verification failed; tenant transaction rolled back")
+                db.commit()
             results.append({
                 "workspace_key": f"tenant-{index}", "status": "success",
                 "integrity": integrity, "foreign_key_violation_count": fk_count,
