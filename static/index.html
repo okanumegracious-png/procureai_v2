@@ -291,7 +291,7 @@
         <div id="databaseBackupList" class="database-backup-list"><p class="muted">Loading available backups…</p></div>
         <p class="backup-footnote">Backups stored on the Railway volume are not off-site. Download a verified copy and store it separately. Restore verification uses a temporary copy and never overwrites live data.</p>
       </section>
-      <section class="panel database-backup-panel" id="productionVolumeExportPanel" hidden>
+      <section class="panel database-backup-panel" id="productionVolumeExportPanel">
         <div class="panel-heading"><div><h2>Production data audit export</h2><p>Download a point-in-time copy of the default workspace, registered company databases and delivery evidence for an offline integrity audit.</p></div></div>
         <div class="backup-toolbar"><p id="productionVolumeExportStatus" role="status" aria-live="polite">Available to the default-workspace administrator only.</p><div class="toolbar-actions"><button class="btn btn-primary" id="exportProductionVolume" type="button"><i class="hgi-stroke hgi-download-01" aria-hidden="true"></i> Export production data for audit</button></div></div>
         <p class="backup-footnote">The export is generated from read-only SQLite snapshots. It does not run migrations or modify the live databases. The ZIP contains sensitive company data; store and share it securely.</p>

@@ -98,7 +98,7 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     }
     document.getElementById("crumbTitle").textContent = btn.textContent.trim().split(" ")[0];
     if (page === "overview") loadProjectTrends();
-    if (page === "settings") { loadDatabaseBackups(); loadProductionVolumeExportAccess(); }
+    if (page === "settings") { loadDatabaseBackups(); }
     if (page === "invoices") loadInvoices();
     if (page === "intelligence") loadCustomerIntelligence();
     if (page === "projects") {
@@ -2623,21 +2623,6 @@ document.getElementById("lifecycleWorkspace")?.addEventListener("click",async e=
 
 
 // --- Default-workspace production volume export for offline audit ---
-async function loadProductionVolumeExportAccess() {
-  const panel = document.getElementById("productionVolumeExportPanel");
-  if (!panel) return;
-  panel.hidden = true;
-  try {
-    const response = await apiFetch(API + "/auth/me");
-    if (!response.ok) return;
-    const identity = await response.json();
-    // The server assigns the default workspace's authenticated account the admin role.
-    // The export endpoint independently enforces both tenant_id=default and role=admin.
-    panel.hidden = identity.authenticated !== true || identity.tenant_id !== "default";
-  } catch (error) {
-    panel.hidden = true;
-  }
-}
 document.getElementById("exportProductionVolume")?.addEventListener("click", async event => {
   const button = event.currentTarget;
   const status = document.getElementById("productionVolumeExportStatus");
