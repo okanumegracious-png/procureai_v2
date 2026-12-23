@@ -2683,3 +2683,33 @@ document.getElementById("runProductionVolumeAudit")?.addEventListener("click", a
     button.disabled = false;
   }
 });
+
+
+// --- Read-only Stage 1 tenant migration simulation ---
+document.getElementById("prepareTenantMigrationPlan")?.addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const status = document.getElementById("tenantMigrationPlanStatus");
+  const output = document.getElementById("tenantMigrationPlanReport");
+  if (!confirm("Simulate the Stage 1 migration against private snapshots of every registered tenant database? No live database will be changed.")) return;
+  button.disabled = true;
+  output.hidden = true;
+  output.textContent = "";
+  status.textContent = "Preparing private snapshots and simulating the migration independently for each tenant…";
+  try {
+    const response = await apiFetch(API + "/admin/maintenance/tenant-migration-plan", { method: "POST" });
+    let payload = {};
+    try { payload = await response.json(); } catch (_) {}
+    if (!response.ok) throw new Error(payload.detail || "Migration plan failed (" + response.status + ").");
+    output.textContent = JSON.stringify(payload, null, 2);
+    output.hidden = false;
+    status.textContent = payload.all_tenants_ready
+      ? "All registered tenant databases passed snapshot simulation. No production migration was run. Share this report for review before requesting execution approval."
+      : "One or more tenant databases failed preflight. Do not execute migrations. Share this report for investigation.";
+    showToast(payload.all_tenants_ready ? "Tenant migration plan is ready for review." : "Tenant migration preflight found blockers.", !payload.all_tenants_ready);
+  } catch (error) {
+    status.textContent = error.message || "The tenant migration plan could not be completed.";
+    showToast(status.textContent, true);
+  } finally {
+    button.disabled = false;
+  }
+});
