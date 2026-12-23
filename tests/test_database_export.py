@@ -248,3 +248,118 @@ def test_backfill_coverage_detects_missing_relationship_not_just_row_count(tmp_p
     assert result["quotation_items"]["covered"] == 0
     assert result["quotation_items"]["missing"] == 1
     assert result["quotation_items"]["complete"] is False
+
+
+def _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch):
+    import app as dashboard_module
+    import main as main_module
+    import procureai_store as shared_store
+
+    master = tmp_path / "data" / "procureai.db"
+    tenant_root = tmp_path / "data" / "workspaces"
+    tenant = tenant_root / "tenant_legacy.sqlite3"
+    monkeypatch.setenv("PROCUREAI_DB_PATH", str(master))
+    monkeypatch.setenv("PROCUREAI_WORKSPACES_DIR", str(tenant_root))
+    monkeypatch.setattr(dashboard_module, "DB", master)
+    monkeypatch.setattr(shared_store, "DB_PATH", master)
+
+    main_module._initialize_workspace_database(tenant, {
+        "company_name": "Private Test Workspace",
+        "registration_number": "",
+        "industry": "test",
+        "currency": "NGN",
+    })
+    token = shared_store.set_database_path(tenant)
+    try:
+        with dashboard_module.connect() as db:
+            supplier_id = db.execute(
+                "INSERT INTO suppliers(name,city,rating,on_time,contact,status) VALUES('Test supplier','Test',0,0,'','Active')"
+            ).lastrowid
+            request_id = db.execute(
+                """INSERT INTO requests(code,material,category,quantity,unit,site,required_by,
+                   priority,status,created_at,additional_information)
+                   VALUES('PR-PLAN-01','Test item','General',2,'units','Test site','2027-01-30',
+                   'Normal','Open','2026-12-23','Test specification')"""
+            ).lastrowid
+            quote_id = db.execute(
+                """INSERT INTO quotes(supplier_id,request_id,unit_price,freight,tax_rate,
+                   lead_days,payment_days,note,created_at)
+                   VALUES(?,?,100,0,0,5,30,'test','2026-12-23')""",
+                (supplier_id, request_id),
+            ).lastrowid
+            db.execute(
+                """INSERT INTO orders(code,supplier_id,request_id,quantity,unit_price,freight,
+                   tax,total,status,required_by,created_at,decision_note,quote_id,analysis_estimate,
+                   lead_days,payment_days)
+                   VALUES('PO-PLAN-01',?,?,2,100,0,0,200,'Approved','2027-01-30',
+                   '2026-12-23','test',?,200,5,30)""",
+                (supplier_id, request_id, quote_id),
+            )
+            # Revert only the Stage 1 additions to represent a genuine legacy DB.
+            for table in (
+                "item_award_decisions", "supplier_invoice_items", "goods_receipt_items",
+                "order_items", "quotation_items", "rfq_item_scopes", "request_items",
+            ):
+                db.execute(f'DROP TABLE IF EXISTS "{table}"')
+            db.execute(
+                "DELETE FROM procureai_migrations WHERE migration_key=?",
+                (database_export.STAGE1_MIGRATION_KEY,),
+            )
+    finally:
+        shared_store.reset_database_path(token)
+
+    master.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(master) as db:
+        db.execute("""CREATE TABLE procureai_tenants(
+            tenant_id TEXT PRIMARY KEY, company_name TEXT, status TEXT, database_path TEXT
+        )""")
+        db.execute("INSERT INTO procureai_tenants VALUES(?,?,?,?)",
+                   ("tenant_legacy", "Private Test Workspace", "active", str(tenant)))
+    return master, tenant
+
+
+def test_tenant_migration_plan_simulates_without_mutating_live_database(tmp_path, monkeypatch):
+    master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    before = tenant.read_bytes()
+
+    report = database_export.create_tenant_migration_plan()
+
+    assert report["all_tenants_ready"] is True
+    assert report["execution_performed"] is False
+    assert report["tenant_database_count"] == 1
+    assert report["databases"][0]["status"] == "ready"
+    assert report["databases"][0]["existing_header_counts_preserved"] is True
+    assert tenant.read_bytes() == before
+    with sqlite3.connect(tenant) as db:
+        names = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        assert "request_items" not in names
+        assert db.execute(
+            "SELECT 1 FROM procureai_migrations WHERE migration_key=?",
+            (database_export.STAGE1_MIGRATION_KEY,),
+        ).fetchone() is None
+
+
+def test_tenant_migration_execution_is_explicit_idempotent_and_preserves_headers(tmp_path, monkeypatch):
+    _master, tenant = _prepare_legacy_tenant_for_migration(tmp_path, monkeypatch)
+    import pytest
+
+    with pytest.raises(ValueError, match="confirmation"):
+        database_export.execute_tenant_migrations("")
+
+    first = database_export.execute_tenant_migrations("MIGRATE_REGISTERED_TENANTS_STAGE1")
+    second = database_export.execute_tenant_migrations("MIGRATE_REGISTERED_TENANTS_STAGE1")
+
+    assert first["all_tenants_migrated"] is True
+    assert second["all_tenants_migrated"] is True
+    with sqlite3.connect(tenant) as db:
+        assert db.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM quotes").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM request_items").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM quotation_items").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM order_items").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM item_award_decisions").fetchone()[0] == 1
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
