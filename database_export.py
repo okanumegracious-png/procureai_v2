@@ -585,7 +585,7 @@ def _safe_sql_operation(statement: str) -> str:
     """Return only SQL verb + referenced schema object; never SQL values."""
     verb_match = re.match(r"\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA)", statement, re.I)
     verb = verb_match.group(1).upper() if verb_match else "SQL"
-    object_match = re.search(r\'\b(?:FROM|INTO|UPDATE|TABLE|INDEX|JOIN)\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)\', statement, re.I)
+    object_match = re.search(r'\b(?:FROM|INTO|UPDATE|TABLE|INDEX|JOIN)\s+["\[]?([A-Za-z_][A-Za-z0-9_]*)', statement, re.I)
     obj = object_match.group(1) if object_match else "schema"
     return f"{verb} {obj}"
 
