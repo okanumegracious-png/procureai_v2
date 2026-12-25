@@ -43,7 +43,7 @@
   </button>
   <form class="login-card" id="loginForm" method="post" action="/api/auth/login">
     <div class="login-brand"><img src="/static/procureai-logo-light.png" data-logo-light="/static/procureai-logo-light.png" data-logo-dark="/static/procureai-logo-dark.png" alt="ProcureAI logo" width="104" height="104"></div>
-    <span class="eyebrow">PRIVATE WORKSPACE</span><h1>Welcome back</h1><p>Sign in to access your procurement workspace.</p>
+    <span class="eyebrow">ADMINISTRATOR ACCESS</span><h1>Welcome back</h1><p>Administrator sign-in only. Company workspace members should use the email sign-in below.</p>
     <label>Username<input id="loginUsername" name="username" autocomplete="username" required></label>
     <label>Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label>
     <p class="login-error" id="loginError" role="alert"></p>
@@ -51,7 +51,7 @@
   </form>
   <form class="login-card login-magic-card" id="magicLoginForm">
     <span class="eyebrow">PASSWORDLESS ACCESS</span><h2>Sign in with your email</h2>
-    <p>For company workspaces, we’ll send a one-time link. No password to remember.</p>
+    <p>Enter your registered work email and we’ll send you a secure, one-time sign-in link. No password to remember or reset.</p>
     <label>Work email<input type="email" name="email" autocomplete="email" placeholder="you@company.com" required></label>
     <p class="auth-form-status" id="magicLoginStatus" role="status" aria-live="polite"></p>
     <button class="btn btn-ghost login-submit" type="submit">Email me a sign-in link</button>
@@ -438,7 +438,7 @@
 <script src="/static/theme.js?v=20261218-login-logo-fix"></script>
 <script src="/static/app.js?v=20261223-copy-maintenance-json"></script>
 <script src="/static/interactions.js?v=20261214-modal-freeze-fix"></script>
-<script src="/static/auth.js?v=20261222-demo-credential-removal"></script>
+<script src="/static/auth.js?v=20261225-passwordless-guidance"></script>
 <script src="/static/first-procurement.js?v=20261218-onboarding"></script>
 <script src="/static/job-completion.js"></script>
 </body></html>
