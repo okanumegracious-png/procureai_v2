@@ -127,6 +127,7 @@
   const submitMagicRequest = async (form, action, statusId, buttonLabel) => {
     const status = document.getElementById(statusId);
     const button = form.querySelector('button[type="submit"]');
+    let nextButtonLabel = buttonLabel;
     if (button) { button.disabled = true; button.textContent = "Sending secure link…"; }
     if (status) status.textContent = "";
     const formData = new FormData(form);
@@ -147,12 +148,17 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "We could not send your sign-in link. Please try again.");
-      if (status) status.textContent = data.message || "Check your email for the one-time sign-in link.";
-      form.reset();
+      if (status) status.textContent = data.message || "If this email has access to a company workspace, a sign-in link is on its way. Check your inbox and spam folder.";
+      if (action === "signin") {
+        // Keep the address in place so the customer can request another link without retyping it.
+        nextButtonLabel = "Resend sign-in link";
+      } else {
+        form.reset();
+      }
     } catch (error) {
       if (status) status.textContent = error.message || "Could not send the email link.";
     } finally {
-      if (button) { button.disabled = false; button.textContent = buttonLabel; }
+      if (button) { button.disabled = false; button.textContent = nextButtonLabel; }
     }
   };
 
