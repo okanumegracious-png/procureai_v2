@@ -1180,7 +1180,7 @@ def _google_user_from_code(code: str, verifier: str, nonce: str, request: Reques
         raise HTTPException(status_code=401, detail="Google identity verification failed. Please try again.")
     email = str(claims.get("email") or "").strip().lower()
     subject = str(claims.get("sub") or "").strip()
-    if not subject or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not subject or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=401, detail="Google did not provide a verified email address.")
     return email, str(claims.get("name") or "").strip()
 
@@ -1197,7 +1197,7 @@ def start_google_auth(payload: GoogleAuthStartPayload, request: Request):
     client_id, _client_secret, redirect_uri = _google_oauth_config(request)
     if payload.intent == "register" and len(payload.company_name.strip()) < 2:
         raise HTTPException(status_code=422, detail="Enter your company or organisation name before continuing with Google.")
-    if payload.intent == "signin" and payload.email and not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", payload.email.strip()):
+    if payload.intent == "signin" and payload.email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", payload.email.strip()):
         raise HTTPException(status_code=422, detail="Enter a valid work email address.")
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
