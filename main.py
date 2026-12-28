@@ -1187,11 +1187,13 @@ def _google_user_from_code(code: str, verifier: str, nonce: str, request: Reques
 
 def _google_auth_error_redirect(message: str) -> Response:
     query = urllib.parse.urlencode({"signin": "1", "google_error": message[:180]})
-    return Response(status_code=302, headers={"Location": "/?" + query, "Cache-Control": "no-store"})
+    response = Response(status_code=302, headers={"Location": "/?" + query, "Cache-Control": "no-store"})
+    response.delete_cookie("procureai_google_state", path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
+    return response
 
 
 @app.post("/api/auth/google/start")
-def start_google_auth(payload: GoogleAuthStartPayload, request: Request):
+def start_google_auth(payload: GoogleAuthStartPayload, request: Request, response: Response):
     if not _origin_allowed(request.headers.get("origin")):
         raise HTTPException(status_code=403, detail="Origin not allowed")
     client_id, _client_secret, redirect_uri = _google_oauth_config(request)
@@ -1218,6 +1220,8 @@ def start_google_auth(payload: GoogleAuthStartPayload, request: Request):
         db.execute("INSERT INTO procureai_google_oauth_states(state_hash,nonce,verifier,payload_json,expires_at,created_at) VALUES(?,?,?,?,?,?)",
             (_token_hash(state), nonce, verifier, json.dumps(pending), int(time.time()) + 600, _now()))
         db.execute("DELETE FROM procureai_google_oauth_states WHERE expires_at<=?", (int(time.time()),))
+    response.set_cookie("procureai_google_state", state, max_age=600, httponly=True,
+        secure=COOKIE_SECURE, samesite="lax", path="/")
     params = urllib.parse.urlencode({
         "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code",
         "scope": "openid email profile", "state": state, "nonce": nonce,
@@ -1232,8 +1236,9 @@ def google_auth_callback(request: Request):
     if request.query_params.get("error"):
         return _google_auth_error_redirect("Google sign-in was cancelled or could not be completed.")
     state, code = request.query_params.get("state", ""), request.query_params.get("code", "")
-    if not state or not code:
-        return _google_auth_error_redirect("Google sign-in response was incomplete. Please try again.")
+    browser_state = request.cookies.get("procureai_google_state", "")
+    if not state or not code or not browser_state or not hmac.compare_digest(state, browser_state):
+        return _google_auth_error_redirect("Google sign-in response could not be matched to this browser. Please try again.")
     digest, now_epoch = _token_hash(state), int(time.time())
     with connect_master() as db:
         saved = db.execute("SELECT * FROM procureai_google_oauth_states WHERE state_hash=?", (digest,)).fetchone()
@@ -1289,6 +1294,7 @@ def google_auth_callback(request: Request):
             secure=COOKIE_SECURE,samesite="lax",path="/")
         redirect.set_cookie(CSRF_COOKIE,csrf,max_age=SESSION_TTL_SECONDS,httponly=False,
             secure=COOKIE_SECURE,samesite="lax",path="/")
+        redirect.delete_cookie("procureai_google_state", path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
         if pending.get("intent") == "register":
             try:
                 _send_account_activation_welcome_email(email,pending.get("full_name") or google_name,company_name,request)
