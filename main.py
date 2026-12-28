@@ -595,6 +595,7 @@ async def require_browser_session(request: Request, call_next):
     path = request.url.path
     public_auth = {
         "/api/auth/login", "/api/auth/magic/request", "/api/auth/magic/verify",
+        "/api/auth/google/start", "/api/auth/google/callback",
         # Provider webhooks authenticate with their own signed raw-body secret,
         # not a browser session or CSRF cookie.
         "/api/billing/webhooks/bachs",
@@ -1124,6 +1125,183 @@ class MagicLinkRequestPayload(BaseModel):
 
 class MagicLinkVerifyPayload(BaseModel):
     token: str = Field(min_length=20, max_length=200)
+
+class GoogleAuthStartPayload(BaseModel):
+    intent: str = Field(pattern="^(register|signin)$")
+    email: str = Field(default="", max_length=254)
+    full_name: str = Field(default="", max_length=160)
+    company_name: str = Field(default="", max_length=200)
+    registration_number: str = Field(default="", max_length=80)
+    industry: str = Field(default="", max_length=160)
+    currency: str = Field(default="NGN", pattern="^(NGN|USD|GBP|EUR)$")
+
+
+def _google_oauth_config(request: Request) -> tuple[str, str, str]:
+    client_id = os.getenv("PROCUREAI_GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("PROCUREAI_GOOGLE_CLIENT_SECRET", "").strip()
+    redirect_uri = os.getenv("PROCUREAI_GOOGLE_REDIRECT_URI", "").strip()
+    if not redirect_uri:
+        base = (os.getenv("PROCUREAI_PUBLIC_URL") or os.getenv("APP_BASE_URL") or str(request.base_url)).split(",")[0].strip().rstrip("/")
+        redirect_uri = base + "/api/auth/google/callback"
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured yet. Add the ProcureAI Google OAuth client ID and secret to the production environment.")
+    return client_id, client_secret, redirect_uri
+
+
+def _google_http_json(url: str, *, data: bytes | None = None, headers: dict | None = None) -> dict:
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=401, detail="Google could not complete sign-in. Please try again.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="Google sign-in could not reach the identity provider. Please try again.") from exc
+
+
+def _google_user_from_code(code: str, verifier: str, nonce: str, request: Request) -> tuple[str, str]:
+    client_id, client_secret, redirect_uri = _google_oauth_config(request)
+    token_body = urllib.parse.urlencode({
+        "code": code, "client_id": client_id, "client_secret": client_secret,
+        "redirect_uri": redirect_uri, "grant_type": "authorization_code",
+        "code_verifier": verifier,
+    }).encode("utf-8")
+    tokens = _google_http_json("https://oauth2.googleapis.com/token", data=token_body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    id_token = str(tokens.get("id_token") or "")
+    if not id_token:
+        raise HTTPException(status_code=401, detail="Google did not return a verified identity. Please try again.")
+    claims = _google_http_json("https://oauth2.googleapis.com/tokeninfo?id_token=" + urllib.parse.quote(id_token, safe=""))
+    issuer = str(claims.get("iss") or "")
+    if (claims.get("aud") != client_id or issuer not in ("accounts.google.com", "https://accounts.google.com")
+            or int(claims.get("exp") or 0) <= int(time.time())
+            or not hmac.compare_digest(str(claims.get("nonce") or ""), nonce)
+            or str(claims.get("email_verified") or "").lower() not in ("true", "1")):
+        raise HTTPException(status_code=401, detail="Google identity verification failed. Please try again.")
+    email = str(claims.get("email") or "").strip().lower()
+    subject = str(claims.get("sub") or "").strip()
+    if not subject or not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+        raise HTTPException(status_code=401, detail="Google did not provide a verified email address.")
+    return email, str(claims.get("name") or "").strip()
+
+
+def _google_auth_error_redirect(message: str) -> Response:
+    query = urllib.parse.urlencode({"signin": "1", "google_error": message[:180]})
+    return Response(status_code=302, headers={"Location": "/?" + query, "Cache-Control": "no-store"})
+
+
+@app.post("/api/auth/google/start")
+def start_google_auth(payload: GoogleAuthStartPayload, request: Request):
+    if not _origin_allowed(request.headers.get("origin")):
+        raise HTTPException(status_code=403, detail="Origin not allowed")
+    client_id, _client_secret, redirect_uri = _google_oauth_config(request)
+    if payload.intent == "register" and len(payload.company_name.strip()) < 2:
+        raise HTTPException(status_code=422, detail="Enter your company or organisation name before continuing with Google.")
+    if payload.intent == "signin" and payload.email and not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", payload.email.strip()):
+        raise HTTPException(status_code=422, detail="Enter a valid work email address.")
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
+    pending = {
+        "intent": payload.intent, "email_hint": payload.email.strip().lower(),
+        "full_name": payload.full_name.strip(), "company_name": payload.company_name.strip(),
+        "registration_number": payload.registration_number.strip(), "industry": payload.industry.strip(),
+        "currency": payload.currency,
+    }
+    with connect_master() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS procureai_google_oauth_states (
+            state_hash TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL,
+            payload_json TEXT NOT NULL, expires_at INTEGER NOT NULL,
+            consumed_at TEXT, created_at TEXT NOT NULL
+        )""")
+        db.execute("INSERT INTO procureai_google_oauth_states(state_hash,nonce,verifier,payload_json,expires_at,created_at) VALUES(?,?,?,?,?,?)",
+            (_token_hash(state), nonce, verifier, json.dumps(pending), int(time.time()) + 600, _now()))
+        db.execute("DELETE FROM procureai_google_oauth_states WHERE expires_at<=?", (int(time.time()),))
+    params = urllib.parse.urlencode({
+        "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code",
+        "scope": "openid email profile", "state": state, "nonce": nonce,
+        "code_challenge": challenge, "code_challenge_method": "S256",
+        "prompt": "select_account",
+    })
+    return {"authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?" + params}
+
+
+@app.get("/api/auth/google/callback")
+def google_auth_callback(request: Request):
+    if request.query_params.get("error"):
+        return _google_auth_error_redirect("Google sign-in was cancelled or could not be completed.")
+    state, code = request.query_params.get("state", ""), request.query_params.get("code", "")
+    if not state or not code:
+        return _google_auth_error_redirect("Google sign-in response was incomplete. Please try again.")
+    digest, now_epoch = _token_hash(state), int(time.time())
+    with connect_master() as db:
+        saved = db.execute("SELECT * FROM procureai_google_oauth_states WHERE state_hash=?", (digest,)).fetchone()
+        if not saved or saved["consumed_at"] is not None or int(saved["expires_at"]) <= now_epoch:
+            return _google_auth_error_redirect("Your Google sign-in session expired. Please try again.")
+        changed = db.execute("UPDATE procureai_google_oauth_states SET consumed_at=? WHERE state_hash=? AND consumed_at IS NULL AND expires_at>?",
+            (_now(), digest, now_epoch))
+        if changed.rowcount != 1:
+            return _google_auth_error_redirect("Your Google sign-in session has already been used. Please try again.")
+        oauth = dict(saved)
+    try:
+        email, google_name = _google_user_from_code(code, oauth["verifier"], oauth["nonce"], request)
+        pending = json.loads(oauth["payload_json"] or "{}")
+        if pending.get("email_hint") and pending["email_hint"] != email:
+            return _google_auth_error_redirect("Choose the Google account matching the work email you entered.")
+        tenant_id, company_name = "", ""
+        if pending.get("intent") == "register":
+            if len(str(pending.get("company_name") or "").strip()) < 2:
+                return _google_auth_error_redirect("Company details were missing. Start registration again.")
+            tenant_id = "org_" + uuid.uuid4().hex
+            database_path = (_workspace_directory() / (tenant_id + ".sqlite3")).resolve()
+            profile = {"company_name":pending["company_name"], "registration_number":pending.get("registration_number",""),
+                "industry":pending.get("industry",""), "currency":pending.get("currency","NGN")}
+            _initialize_workspace_database(database_path, profile)
+            try:
+                with connect_master() as db:
+                    db.execute("INSERT INTO procureai_tenants(tenant_id,company_name,database_path,status,created_at) VALUES(?,?,?,'active',?)",
+                        (tenant_id,profile["company_name"],str(database_path),_now()))
+                    create_trial_in_transaction(db, tenant_id, profile.get("currency","NGN"))
+                    db.execute("INSERT INTO procureai_workspace_users(tenant_id,email,full_name,role,created_at) VALUES(?,?,?,'admin',?)",
+                        (tenant_id,email,(pending.get("full_name") or google_name).strip(),_now()))
+                    company_name = profile["company_name"]
+            except Exception:
+                database_path.unlink(missing_ok=True)
+                raise
+        else:
+            with connect_master() as db:
+                memberships = db.execute("""SELECT u.tenant_id,t.company_name FROM procureai_workspace_users u
+                    JOIN procureai_tenants t ON t.tenant_id=u.tenant_id
+                    WHERE lower(u.email)=? AND t.status='active' ORDER BY t.created_at DESC""", (email,)).fetchall()
+            if not memberships:
+                return _google_auth_error_redirect("No ProcureAI workspace is linked to this Google account. Create an account first.")
+            if len(memberships) > 1:
+                return _google_auth_error_redirect("This Google account belongs to multiple workspaces. Use email sign-in to choose the workspace.")
+            tenant_id, company_name = memberships[0]["tenant_id"], memberships[0]["company_name"]
+        session_token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
+        expires = int(time.time()) + SESSION_TTL_SECONDS
+        with connect_master() as db:
+            db.execute("INSERT INTO auth_sessions(token_hash,username,csrf_hash,expires_at,created_at,tenant_id) VALUES(?,?,?,?,?,?)",
+                (_token_hash(session_token),email,hashlib.sha256(csrf.encode()).hexdigest(),expires,_now(),tenant_id))
+        redirect = Response(status_code=302, headers={"Location": "/", "Cache-Control": "no-store"})
+        redirect.set_cookie(SESSION_COOKIE,session_token,max_age=SESSION_TTL_SECONDS,httponly=True,
+            secure=COOKIE_SECURE,samesite="lax",path="/")
+        redirect.set_cookie(CSRF_COOKIE,csrf,max_age=SESSION_TTL_SECONDS,httponly=False,
+            secure=COOKIE_SECURE,samesite="lax",path="/")
+        if pending.get("intent") == "register":
+            try:
+                _send_account_activation_welcome_email(email,pending.get("full_name") or google_name,company_name,request)
+            except Exception as exc:
+                print("ProcureAI Google activation welcome email delivery failed:",type(exc).__name__)
+        return redirect
+    except HTTPException as exc:
+        return _google_auth_error_redirect(str(exc.detail))
+    except Exception as exc:
+        print("ProcureAI Google sign-in failed:", type(exc).__name__)
+        return _google_auth_error_redirect("Google sign-in could not be completed. Please try again.")
+
+
 
 
 def _send_workspace_magic_link(email: str, raw_token: str | None, request: Request, purpose: str, workspace_options: list[dict] | None = None) -> None:
