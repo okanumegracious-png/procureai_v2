@@ -168,6 +168,43 @@
   });
   showRegisterBtn?.addEventListener("click", () => showRegisterPanel(true));
   backToLoginBtn?.addEventListener("click", () => showRegisterPanel(false));
+  const startGoogleAuth = async intent => {
+    const form = intent === "register" ? registerForm : document.getElementById("magicLoginForm");
+    const values = form ? new FormData(form) : new FormData();
+    const payload = {
+      intent,
+      email: String(values.get("email") || "").trim(),
+      full_name: String(values.get("full_name") || "").trim(),
+      company_name: String(values.get("company_name") || "").trim(),
+      registration_number: String(values.get("registration_number") || "").trim(),
+      industry: String(values.get("industry") || "").trim(),
+      currency: String(values.get("currency") || "NGN")
+    };
+    const button = document.querySelector('[data-google-auth="' + intent + '"]');
+    const original = button?.textContent || "";
+    if (button) { button.disabled = true; button.textContent = "Connecting to Google…"; }
+    if (loginError) loginError.textContent = "";
+    const status = document.getElementById(intent === "register" ? "registerStatus" : "magicLoginStatus");
+    if (status) status.textContent = "";
+    try {
+      const response = await fetch("/api/auth/google/start", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"Content-Type":"application/json","Accept":"application/json"},
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.authorization_url) throw new Error(data.detail || "Google sign-in could not be started.");
+      window.location.assign(data.authorization_url);
+    } catch (error) {
+      if (status) status.textContent = error.message || "Google sign-in could not be started.";
+      else if (loginError) loginError.textContent = error.message || "Google sign-in could not be started.";
+      if (button) { button.disabled = false; button.textContent = original; }
+    }
+  };
+  document.querySelectorAll("[data-google-auth]").forEach(button => {
+    button.addEventListener("click", () => startGoogleAuth(button.dataset.googleAuth));
+  });
+
   registerForm?.addEventListener("submit", event => {
     event.preventDefault();
     submitMagicRequest(registerForm, "register", "registerStatus", "Start 14-day trial");
@@ -209,12 +246,20 @@
     }
     try { await loadWorkspace(); }
     catch (error) { showLogin("Unable to verify your session. Check your connection and try again."); }
+    const googleError = params.get("google_error");
+    if (googleError && loginError) loginError.textContent = googleError;
   
   const legalLinkStyle = document.createElement("style");
   legalLinkStyle.textContent = `
     .procureai-legal-links{display:flex;gap:10px;align-items:center;font-size:12px}
     .procureai-legal-links a{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#243247;font-weight:700;text-decoration:none;transition:background .18s ease,border-color .18s ease,color .18s ease}
     .procureai-legal-links a:hover{background:#eef7f3;border-color:#12845f;color:#087b59}
+    .google-auth-divider{display:flex;align-items:center;gap:12px;margin:14px 0;color:#8793a3;font-size:10px;font-weight:700;letter-spacing:1.4px}
+    .google-auth-divider:before,.google-auth-divider:after{content:"";height:1px;flex:1;background:#dbe2e8}
+    .btn-google{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:#fff!important;border:1px solid #cbd5e1!important;color:#243247!important;box-shadow:0 1px 2px rgba(16,27,45,.05)}
+    .btn-google:hover{background:#f7f9fb!important;border-color:#9aa9b9!important}
+    .btn-google:disabled{opacity:.65;cursor:wait}
+    .google-g-mark{font:700 17px Arial,sans-serif;color:#4285f4}
     .login-legal-links{justify-content:center;margin:16px auto 0}
     .workspace-legal-links{padding:12px 4px 0;border-top:1px solid #2a3a50;flex-wrap:wrap}
     .workspace-legal-links a{background:transparent;border-color:#53647b;color:#e1e8f0}
