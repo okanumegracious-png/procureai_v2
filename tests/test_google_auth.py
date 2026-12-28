@@ -43,7 +43,7 @@ def test_google_signup_start_uses_separate_oauth_config_and_pkce(tmp_path, monke
         assert query["scope"] == ["openid email profile"]
         assert query["code_challenge_method"] == ["S256"]
         assert query["state"] and query["nonce"] and query["code_challenge"]
-        with sqlite3.connect(database.parent / "procureai-master.sqlite3") as db:
+        with sqlite3.connect(database) as db:
             state_table = db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='procureai_google_oauth_states'"
             ).fetchone()
