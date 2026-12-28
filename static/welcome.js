@@ -89,14 +89,4 @@
       .catch(() => { /* the landing page works signed out */ });
   }
 
-  // Split the oversized wordmark into independently animated, accessible letters.
-  const footerWordmark = document.querySelector(".foot-wordmark");
-  if (footerWordmark) {
-    const label = footerWordmark.textContent.trim();
-    footerWordmark.setAttribute("aria-label", label);
-    footerWordmark.innerHTML = Array.from(label).map((letter, index) =>
-      '<span class="letter" aria-hidden="true" style="--letter-index:' + index + '">' +
-      (letter === " " ? "&nbsp;" : letter) + '</span>'
-    ).join("") + '<span aria-hidden="true">®</span>';
-  }
 })();
