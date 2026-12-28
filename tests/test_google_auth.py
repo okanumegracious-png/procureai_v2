@@ -66,6 +66,6 @@ def test_google_signup_start_rejects_missing_company_and_untrusted_origin(tmp_pa
 
 def test_google_callback_is_public_but_rejects_missing_state():
     with TestClient(procureai_main.app, base_url="https://testserver") as client:
-        response = client.get("/api/auth/google/callback?code=bad")
+        response = client.get("/api/auth/google/callback?code=bad", follow_redirects=False)
         assert response.status_code == 302
         assert "google_error=" in response.headers["location"]
