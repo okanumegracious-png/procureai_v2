@@ -35,6 +35,7 @@ def test_google_signup_start_uses_separate_oauth_config_and_pkce(tmp_path, monke
             "currency": "NGN",
         })
         assert response.status_code == 200, response.text
+        assert client.cookies.get("procureai_google_state")
         authorization = response.json()["authorization_url"]
         query = parse_qs(urlparse(authorization).query)
         assert urlparse(authorization).netloc == "accounts.google.com"
