@@ -55,6 +55,8 @@
     <label>Work email<input type="email" name="email" autocomplete="email" placeholder="you@company.com" required></label>
     <p class="auth-form-status" id="magicLoginStatus" role="status" aria-live="polite"></p>
     <button class="btn btn-ghost login-submit" type="submit">Email me a sign-in link</button>
+    <div class="google-auth-divider"><span>OR</span></div>
+    <button class="btn btn-google login-submit" type="button" data-google-auth="signin"><span class="google-g-mark" aria-hidden="true">G</span> Continue with Google</button>
   </form>
   <form class="login-card login-register-card" id="registerForm" hidden>
     <span class="eyebrow">NEW TO PROCUREAI</span>
@@ -68,6 +70,8 @@
     <label>Currency<select name="currency"><option value="NGN">NGN — Naira</option><option value="USD">USD — US Dollar</option><option value="GBP">GBP — Pound</option><option value="EUR">EUR — Euro</option></select></label>
     <p class="auth-form-status" id="registerStatus" role="status" aria-live="polite"></p>
     <button class="btn btn-primary login-submit" type="submit">Start 14-day trial</button>
+    <div class="google-auth-divider"><span>OR</span></div>
+    <button class="btn btn-google login-submit" type="button" data-google-auth="register"><span class="google-g-mark" aria-hidden="true">G</span> Sign up with Google</button>
     <button class="login-back" type="button" id="backToLoginBtn">Back to sign in</button>
   </form>
   <p class="login-switch" id="loginSwitch">New to ProcureAI? <button type="button" id="showRegisterBtn">Create an account</button></p>
