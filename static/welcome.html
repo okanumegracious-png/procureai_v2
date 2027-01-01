@@ -299,11 +299,12 @@
         </a>
         <span class="foot-brand-note">AI reads. The math calculates. People approve.</span>
       </div>
-      <div class="foot-bottom"><span>© 2026 ProcureAI · Industrial procurement operations</span><span>Built for teams that need an accountable record.</span></div>
+      <div class="foot-bottom"><span>© <span data-current-year>2027</span> ProcureAI · Industrial procurement operations</span><span>Built for teams that need an accountable record.</span></div>
     </div>
   </footer>
 
   <script src="/static/theme.js?v=20261218-login-logo-fix"></script>
   <script src="/static/welcome.js?v=20261228-footer-js-refresh"></script>
+<script>document.querySelectorAll("[data-current-year]").forEach((node) => { node.textContent = String(new Date().getFullYear()); });</script>
 </body>
 </html>
